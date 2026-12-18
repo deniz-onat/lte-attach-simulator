@@ -1,0 +1,4 @@
+sim
+*.dSYM/
+*.o
+.DS_Store
