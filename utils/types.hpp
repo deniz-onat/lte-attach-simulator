@@ -59,7 +59,6 @@ enum class RaState
     WAIT_MSG4,
 };
 
-
 enum class AuthStatus
 {
     OK,

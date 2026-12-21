@@ -30,7 +30,8 @@ void Network::step()
              {"preamble", msg.fields.at("preamble")}},
             std::nullopt};
 
-        std::cout << "eNB -> UE:\n"<< to_string(msg_2) << "\n";
+        std::cout << "eNB -> UE:\n"
+                  << to_string(msg_2) << "\n";
         downlink.push(std::move(msg_2));
 
         break;

@@ -11,19 +11,20 @@ constexpr std::uint16_t tick = 1;
 constexpr int STEP_LIMIT = 1000; // safety net: any stall ends instead of hanging
 std::uint64_t now_ms = 0;
 
-
 int main()
 {
     std::queue<Msg> uplink, downlink;
     USIM usim = USIM("42", "666666666666666");
-    
+
     UE ue = UE(usim, uplink, downlink);
     Network net = Network(uplink, downlink);
     ue.power_on();
 
     int steps = 0;
-    while(ue.ra_attempts < RA_ATTEMPT_LIMIT && ue.rrc_state == RrcState::IDLE){
-        if (++steps > STEP_LIMIT) {
+    while (ue.ra_attempts < RA_ATTEMPT_LIMIT && ue.rrc_state == RrcState::IDLE)
+    {
+        if (++steps > STEP_LIMIT)
+        {
             std::cout << "main: step limit (" << STEP_LIMIT << ") hit, stopping\n";
             break;
         }
@@ -31,5 +32,4 @@ int main()
         net.step();
         now_ms += tick;
     }
-    
 }

@@ -44,19 +44,19 @@ void UE::step()
     {
         if (ra_state != RaState::WAIT_MSG2)
         {
-            std::cout << "UE: unexpected " << to_string(msg.type) << "while"<< to_string(ra_state)<< ", dropped\n";
+            std::cout << "UE: unexpected " << to_string(msg.type) << "while" << to_string(ra_state) << ", dropped\n";
             return;
         }
 
-        ue_id = "0x123456789a"; //normally it is S-TMSI or a random value but this sim is only for forst attachment
+        ue_id = "0x123456789a"; // normally it is S-TMSI or a random value but this sim is only for forst attachment
 
         Msg msg_3 = {
             .layer = Layer::RRC,
             .type = MsgType::RRC_CONNECTION_REQ,
             .fields = {{"ue_id", *ue_id}, {"establishmentCause", "mo-Signalling"}},
-            .nas=std::nullopt
-        };
-        std::cout << "UE -> eNB:\n"<< to_string(msg_3) << "\n";
+            .nas = std::nullopt};
+        std::cout << "UE -> eNB:\n"
+                  << to_string(msg_3) << "\n";
         uplink.push(std::move(msg_3));
         ra_state = RaState::WAIT_MSG4;
         break;
