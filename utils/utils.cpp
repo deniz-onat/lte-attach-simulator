@@ -81,3 +81,19 @@ std::string to_string(const Msg& msg)
 
     return str;
 }
+
+std::string to_string(const RaState& ra_state){
+    switch (ra_state)
+    {
+    case RaState::NOT_STARTED:
+        return "NOT_STARTED";
+    case RaState::WAIT_MSG2:
+        return "WAIT_MSG2";
+    case RaState::WAIT_MSG4:
+        return "WAIT_MSG4";
+    
+    }
+
+    
+
+}

@@ -3,7 +3,14 @@
 #include "UE/UE.hpp"
 #include "Network/Network.hpp"
 
+#include <cstdint>
 #include <iostream>
+
+constexpr int RA_ATTEMPT_LIMIT = 3;
+constexpr std::uint16_t tick = 1;
+constexpr int STEP_LIMIT = 1000; // safety net: any stall ends instead of hanging
+std::uint64_t now_ms = 0;
+
 
 int main()
 {
@@ -13,6 +20,16 @@ int main()
     UE ue = UE(usim, uplink, downlink);
     Network net = Network(uplink, downlink);
     ue.power_on();
-    net.step();
+
+    int steps = 0;
+    while(ue.ra_attempts < RA_ATTEMPT_LIMIT && ue.rrc_state == RrcState::IDLE){
+        if (++steps > STEP_LIMIT) {
+            std::cout << "main: step limit (" << STEP_LIMIT << ") hit, stopping\n";
+            break;
+        }
+        ue.step();
+        net.step();
+        now_ms += tick;
+    }
     
 }

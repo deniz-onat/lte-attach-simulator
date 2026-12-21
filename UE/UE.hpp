@@ -37,10 +37,11 @@ public:
     int attach_attempts = 0;
     int ra_attempts = 0;
 
-    std::optional<std::string> ip, guti;
+    std::optional<std::string> ip, guti, ue_id;
 
     std::queue<Msg> &uplink;
     std::queue<Msg> &downlink;
 
     void power_on();
+    void step();
 };

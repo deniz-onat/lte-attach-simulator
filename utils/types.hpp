@@ -18,10 +18,10 @@ enum class MsgType
 {
     MSG_1,
     MSG_2,
-
     RRC_CONNECTION_REQ,
     RRC_CONNECTION_SETUP,
     RRC_CONNECTION_SETUP_COMP,
+
     ATTACH_REQ,
     ATTACH_ACC,
 
