@@ -55,11 +55,12 @@ std::string to_string(MsgType type)
     case MsgType::NAS_ATTACH_COMP:
         return "NAS_ATTACH_COMP";
     }
-    // No default above, so -Wswitch flags any MsgType added later without a case.
+    // No default above, so -Wswitch flags any MsgType added later without a
+    // case.
     return "UNKNOWN";
 }
 
-std::string to_string(const std::map<std::string, std::string>& fields)
+std::string to_string(const std::map<std::string, std::string> &fields)
 {
     std::string str;
     for (const auto &field : fields)
@@ -69,7 +70,7 @@ std::string to_string(const std::map<std::string, std::string>& fields)
     return str;
 }
 
-std::string to_string(const Msg& msg)
+std::string to_string(const Msg &msg)
 {
     std::string str;
 
@@ -82,7 +83,8 @@ std::string to_string(const Msg& msg)
     return str;
 }
 
-std::string to_string(const RaState& ra_state){
+std::string to_string(const RaState ra_state)
+{
     switch (ra_state)
     {
     case RaState::NOT_STARTED:
@@ -91,9 +93,6 @@ std::string to_string(const RaState& ra_state){
         return "WAIT_MSG2";
     case RaState::WAIT_MSG4:
         return "WAIT_MSG4";
-    
     }
-
-    
-
+    return "UNKNOWN";
 }

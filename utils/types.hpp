@@ -52,6 +52,13 @@ enum class EmmState
     REGISTERED_INITIATED,
     DE_REGISTERED,
 };
+enum class RaState
+{
+    NOT_STARTED,
+    WAIT_MSG2,
+    WAIT_MSG4,
+};
+
 
 enum class AuthStatus
 {

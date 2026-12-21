@@ -3,13 +3,6 @@
 #include "../utils/utils.hpp"
 #include <queue>
 
-enum class RaState
-{
-    NOT_STARTED,
-    WAIT_MSG2,
-    WAIT_MSG4,
-};
-
 class USIM
 {
 private:
