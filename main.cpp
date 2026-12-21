@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <iostream>
+#include <utility>
 
 constexpr int RA_ATTEMPT_LIMIT = 3;
 constexpr std::uint16_t tick = 1;
@@ -14,9 +15,9 @@ std::uint64_t now_ms = 0;
 int main()
 {
     std::queue<Msg> uplink, downlink;
-    USIM usim = USIM("42", "666666666666666");
+    USIM usim = USIM("42", "001010123456789");
 
-    UE ue = UE(usim, uplink, downlink);
+    UE ue = UE(std::move(usim), uplink, downlink);
     Network net = Network(uplink, downlink);
     ue.power_on();
 

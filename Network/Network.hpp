@@ -11,7 +11,7 @@
 struct UeContext
 {
     std::uint16_t temp_c_rnti;
-    std::optional<std::uint64_t> ue_id;
+    std::optional<std::string> ue_id;
 };
 
 class Network
