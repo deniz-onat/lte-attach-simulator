@@ -32,10 +32,14 @@ public:
 
     std::optional<std::string> ip, guti;
     std::optional<std::uint64_t> ue_id;
+    std::optional<std::uint16_t> temp_c_rnti;
+    std::optional<std::uint16_t> c_rnti;
+    int preamble = 0;
 
     std::queue<Msg> &uplink;
     std::queue<Msg> &downlink;
 
     void power_on();
     void step();
+    void ra_atempt_failed();
 };

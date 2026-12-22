@@ -5,6 +5,8 @@
 #include <optional>
 #include <format>
 
+constexpr int RA_ATTEMPT_LIMIT = 3;
+
 enum class Layer
 {
     PHY,
@@ -57,6 +59,7 @@ enum class RaState
     NOT_STARTED,
     WAIT_MSG2,
     WAIT_MSG4,
+    FAILED
 };
 
 enum class AuthStatus

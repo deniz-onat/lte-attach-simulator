@@ -7,7 +7,7 @@
 #include <iostream>
 #include <utility>
 
-constexpr int RA_ATTEMPT_LIMIT = 3;
+
 constexpr std::uint16_t tick = 1;
 constexpr int STEP_LIMIT = 1000; // safety net: any stall ends instead of hanging
 std::uint64_t now_ms = 0;
@@ -22,7 +22,7 @@ int main()
     ue.power_on();
 
     int steps = 0;
-    while (ue.ra_attempts < RA_ATTEMPT_LIMIT && ue.rrc_state == RrcState::IDLE)
+    while (ue.ra_state != RaState::FAILED && ue.rrc_state == RrcState::IDLE)
     {
         if (++steps > STEP_LIMIT)
         {

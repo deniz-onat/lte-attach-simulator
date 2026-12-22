@@ -93,6 +93,8 @@ std::string to_string(const RaState ra_state)
         return "WAIT_MSG2";
     case RaState::WAIT_MSG4:
         return "WAIT_MSG4";
+    case RaState::FAILED:
+        return "FAILED";
     }
     return "UNKNOWN";
 }
