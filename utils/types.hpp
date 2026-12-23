@@ -56,7 +56,7 @@ enum class EmmState
 };
 enum class RaState
 {
-    NOT_STARTED,
+    IDLE,
     WAIT_MSG2,
     WAIT_MSG4,
     FAILED

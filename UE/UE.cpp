@@ -12,11 +12,11 @@ AuthResult USIM::authenticate(const std::string &rand, const std::string &autn)
 
 UE::UE(USIM usim, std::queue<Msg> &uplink, std::queue<Msg> &downlink) : usim(std::move(usim)), uplink(uplink), downlink(downlink) {}
 
-void UE::power_on()
+void UE::start_random_access()
 {
 
     // build msg1
-    if (ra_state != RaState::NOT_STARTED)
+    if (ra_state != RaState::IDLE)
         return;
 
     preamble = 42;
@@ -41,8 +41,8 @@ void UE::ra_atempt_failed()
         return;
     }
 
-    ra_state = RaState::NOT_STARTED;
-    power_on();
+    ra_state = RaState::IDLE;
+    start_random_access();
 }
 
 void UE::step()
@@ -134,6 +134,65 @@ void UE::step()
             std::cout << "UE: unexpected " << to_string(msg.type) << " while " << to_string(ra_state) << ", dropped\n";
             return;
         }
+
+        auto ue_id_it = msg.fields.find("ue_id");
+        if (ue_id_it == msg.fields.end())
+        {
+            std::cout << "UE: missing ue_id in " << to_string(msg.type) << " while " << to_string(ra_state) << ", dropping\n";
+            ra_atempt_failed();
+            break;
+        }
+        auto c_rnti_it = msg.fields.find("temp_c_rnti");
+        if (c_rnti_it == msg.fields.end())
+        {
+            std::cout << "UE: missing temp_c_rnti in " << to_string(msg.type) << " while " << to_string(ra_state) << ", dropping\n";
+            ra_atempt_failed();
+            break;
+        }
+
+        unsigned long recieved_rnti = 0;
+        std::uint64_t recieved_ue_id = 0;
+
+        try
+        {
+            recieved_rnti = std::stoul(c_rnti_it->second, nullptr, 16);
+            recieved_ue_id = std::stoul(ue_id_it->second, nullptr, 16);
+        }
+        catch (const std::exception &e)
+        {
+            std::cout << "UE: unparseable " << to_string(msg.type) << " (ue_id \"" << ue_id_it->second << "\", temp_c_rnti \"" << c_rnti_it->second << "\": " << e.what() << ") while " << to_string(ra_state) << ", dropping\n";
+            ra_atempt_failed();
+            break;
+        }
+
+        if (recieved_ue_id != ue_id)
+        {
+            std::cout << "UE: " << to_string(msg.type) << " echoes ue_id " << std::format("{:#012x}", recieved_ue_id) << ", mine is " << std::format("{:#012x}", *ue_id) << ", contention resolution lost, random access attempt " << ra_attempts << " failed\n";
+            ra_atempt_failed();
+            break;
+        }
+        if (recieved_rnti != temp_c_rnti)
+        {
+            std::cout << "UE: " << to_string(msg.type) << " addressed to temp_c_rnti " << std::format("{:#06x}", recieved_rnti) << ", mine is " << std::format("{:#06x}", *temp_c_rnti) << " (meant for another UE), random access attempt " << ra_attempts << " failed\n";
+            ra_atempt_failed();
+            break;
+        }
+
+        c_rnti = temp_c_rnti;
+        temp_c_rnti.reset();
+        ra_attempts = 0;
+        rrc_state = RrcState::CONNECTED;
+        ra_state = RaState::IDLE;
+
+        Msg rrc_connection_setup_comp = {
+            .layer = Layer::RRC,
+            .type = MsgType::RRC_CONNECTION_SETUP_COMP,
+            .fields = {},
+            .nas = MsgType::ATTACH_REQ,
+        };
+
+        std::cout << "UE -> eNB:\n" << to_string(rrc_connection_setup_comp) << "\n";
+        uplink.push(std::move(rrc_connection_setup_comp));
         break;
     }
 

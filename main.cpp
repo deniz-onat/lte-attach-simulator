@@ -7,7 +7,6 @@
 #include <iostream>
 #include <utility>
 
-
 constexpr std::uint16_t tick = 1;
 constexpr int STEP_LIMIT = 1000; // safety net: any stall ends instead of hanging
 std::uint64_t now_ms = 0;
@@ -19,7 +18,7 @@ int main()
 
     UE ue = UE(std::move(usim), uplink, downlink);
     Network net = Network(uplink, downlink);
-    ue.power_on();
+    ue.start_random_access();
 
     int steps = 0;
     while (ue.ra_state != RaState::FAILED && ue.rrc_state == RrcState::IDLE)

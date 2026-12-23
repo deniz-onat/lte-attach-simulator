@@ -24,7 +24,7 @@ public:
 
     RrcState rrc_state = RrcState::IDLE;
     EmmState emm_state = EmmState::DE_REGISTERED;
-    RaState ra_state = RaState::NOT_STARTED;
+    RaState ra_state = RaState::IDLE;
 
     std::optional<int> t3410_deadline_ms; // empty = stopped
     int attach_attempts = 0;
@@ -39,7 +39,7 @@ public:
     std::queue<Msg> &uplink;
     std::queue<Msg> &downlink;
 
-    void power_on();
+    void start_random_access();
     void step();
     void ra_atempt_failed();
 };
