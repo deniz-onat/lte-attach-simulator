@@ -5,8 +5,6 @@
 #include <optional>
 #include <format>
 
-constexpr int RA_ATTEMPT_LIMIT = 3;
-
 enum class Layer
 {
     PHY,

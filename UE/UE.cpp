@@ -45,9 +45,62 @@ void UE::ra_atempt_failed()
     start_random_access();
 }
 
-void UE::step()
+void UE::t3410_expired(std::uint64_t now_ms)
+{
+
+    t3410_deadline_ms.reset();
+    attach_attempts++;
+    c_rnti.reset();
+    rrc_state = RrcState::IDLE;
+    emm_state = EmmState::DE_REGISTERED; // EMM-DEREGISTERED.ATTEMPTING-TO-ATTACH while T3411 runs
+    if (attach_attempts >= ATTACH_ATTEMPT_LIMIT)
+    {
+        std::cout << "UE: attach failed after " << attach_attempts << " attempts, giving up, EMM DE_REGISTERED\n";
+        attach_failed = true;
+        return;
+    }
+    t3411_deadline_ms = now_ms + T3411_MS;
+    std::cout << "UE: RRC released locally, starting T3411 (" << T3411_MS / 1000 << " s) before attach attempt " << attach_attempts + 1 << "\n";
+}
+
+void UE::t3411_expired()
+{
+    t3411_deadline_ms.reset();
+    start_random_access(); // new RRC connection; Msg4 success sends the Attach Request again
+}
+
+void UE::send_attach_req(std::uint64_t now_ms)
+{
+    Msg rrc_connection_setup_comp = {
+        .layer = Layer::RRC,
+        .type = MsgType::RRC_CONNECTION_SETUP_COMP,
+        .fields = {{"imsi", usim.imsi}},
+        .nas = MsgType::ATTACH_REQ,
+    };
+
+    std::cout << "UE -> eNB:\n"
+              << to_string(rrc_connection_setup_comp) << "\n";
+    uplink.push(std::move(rrc_connection_setup_comp));
+
+    emm_state = EmmState::REGISTERED_INITIATED;
+    t3410_deadline_ms = now_ms + T3410_MS;
+}
+
+void UE::step(std::uint64_t now_ms)
 {
     // guard
+    if (t3410_deadline_ms && now_ms >= *t3410_deadline_ms)
+    {
+        std::cout << "UE: T3410 expired at " << now_ms << " ms, no Attach Accept for attach attempt " << attach_attempts + 1 << "\n";
+        t3410_expired(now_ms);
+        return;
+    }
+    if (t3411_deadline_ms && now_ms >= *t3411_deadline_ms)
+    {
+        std::cout << "UE: T3411 expired at " << now_ms << " ms, retrying attach\n";
+        t3411_expired();
+        return;
+    }
     if (downlink.empty())
         return;
 
@@ -156,7 +209,7 @@ void UE::step()
         try
         {
             recieved_rnti = std::stoul(c_rnti_it->second, nullptr, 16);
-            recieved_ue_id = std::stoul(ue_id_it->second, nullptr, 16);
+            recieved_ue_id = std::stoull(ue_id_it->second, nullptr, 16);
         }
         catch (const std::exception &e)
         {
@@ -184,15 +237,9 @@ void UE::step()
         rrc_state = RrcState::CONNECTED;
         ra_state = RaState::IDLE;
 
-        Msg rrc_connection_setup_comp = {
-            .layer = Layer::RRC,
-            .type = MsgType::RRC_CONNECTION_SETUP_COMP,
-            .fields = {},
-            .nas = MsgType::ATTACH_REQ,
-        };
+        std::cout << "UE: contention resolution won, RRC CONNECTED, C-RNTI " << std::format("{:#06x}", *c_rnti) << "\n";
+        send_attach_req(now_ms);
 
-        std::cout << "UE -> eNB:\n" << to_string(rrc_connection_setup_comp) << "\n";
-        uplink.push(std::move(rrc_connection_setup_comp));
         break;
     }
 
