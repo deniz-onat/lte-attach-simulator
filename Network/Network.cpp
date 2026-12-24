@@ -88,6 +88,10 @@ void Network::step()
 
     case MsgType::RRC_CONNECTION_SETUP_COMP:
     {
+        if(msg.nas != MsgType::ATTACH_REQ){
+            std::cout << "eNB: " << to_string(msg.type) << " carries NAS " << (msg.nas ? to_string(*msg.nas) : "none") << ", expected ATTACH_REQ, dropping\n";
+            break;
+        }
 
         auto imsi_it = msg.fields.find("imsi");
         if (imsi_it == msg.fields.end())
@@ -95,7 +99,30 @@ void Network::step()
             std::cout << "MME: missing imsi in Attach Request (" << to_string(msg.type) << "), dropping\n";
             break;
         }
+        
+        
+        auto auth_vector = hss.get_auth_vector(imsi_it->second);
+        if(!auth_vector){
+            std::cout << "MME: no authentication vector for IMSI " << imsi_it->second << ", rejecting attach (Attach Reject not modelled yet)\n";
+            break;
+        }
 
+        context.imsi = imsi_it->second;
+        context.xres = auth_vector->xres;
+
+        Msg auth_req = {
+            .layer = Layer::NAS,
+            .type = MsgType::AUTH_REQ,
+            .fields = {
+                {"rand", std::format("{:#018x}", auth_vector->rand)},
+                {"sqn", std::format("{:#018x}", auth_vector->sqn)},
+                {"mac", std::format("{:#018x}", auth_vector->mac)}},
+            .nas = std::nullopt,
+        };
+
+        std::cout << "MME -> UE:\n" // really carried in S1AP Downlink NAS Transport + RRC DLInformationTransfer
+                  << to_string(auth_req) << "\n";
+        downlink.push(std::move(auth_req));
         break;
     }
     default:

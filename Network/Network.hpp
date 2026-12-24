@@ -26,6 +26,8 @@ private:
     std::queue<Msg> &downlink;
     Hss hss;
 
+    void send_attach_reject();
+
 public:
     Network(std::queue<Msg> &uplink, std::queue<Msg> &downlink, Hss hss);
     void step();
