@@ -1,7 +1,7 @@
 #include "Network.hpp"
 
-Network::Network(std::queue<Msg> &uplink, std::queue<Msg> &downlink)
-    : uplink(uplink), downlink(downlink)
+Network::Network(std::queue<Msg> &uplink, std::queue<Msg> &downlink, Hss hss)
+    : uplink(uplink), downlink(downlink), hss(std::move(hss))
 {
 }
 
@@ -88,10 +88,18 @@ void Network::step()
 
     case MsgType::RRC_CONNECTION_SETUP_COMP:
     {
+
+        auto imsi_it = msg.fields.find("imsi");
+        if (imsi_it == msg.fields.end())
+        {
+            std::cout << "MME: missing imsi in Attach Request (" << to_string(msg.type) << "), dropping\n";
+            break;
+        }
+
         break;
     }
     default:
-        std::cout << "eNB: unexpected " << to_string(msg.type) << ", dropped\n";
+        std::cout << (msg.layer == Layer::NAS ? "MME" : "eNB") << ": unexpected " << to_string(msg.type) << ", dropped\n";
         break;
     }
 }

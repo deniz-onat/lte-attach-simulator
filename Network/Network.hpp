@@ -7,20 +7,26 @@
 
 #include "../utils/types.hpp"
 #include "../utils/utils.hpp"
+#include "HSS.hpp"
 
 struct UeContext
 {
     std::uint16_t temp_c_rnti;
     std::optional<std::string> ue_id;
+    std::optional<std::string> imsi;
+    std::optional<std::uint64_t> xres;
 };
 
 class Network
 {
-public:
-    Network(std::queue<Msg> &uplink, std::queue<Msg> &downlink);
+
+private:
+    UeContext context;
     std::queue<Msg> &uplink;
     std::queue<Msg> &downlink;
-    UeContext context;
+    Hss hss;
 
+public:
+    Network(std::queue<Msg> &uplink, std::queue<Msg> &downlink, Hss hss);
     void step();
 };

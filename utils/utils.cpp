@@ -98,3 +98,19 @@ std::string to_string(const RaState ra_state)
     }
     return "UNKNOWN";
 }
+
+// Toy stand-ins for the AKA functions (real LTE uses Milenage f1 for the MAC, f2 for RES).
+// - Not cryptographic: std::hash is fast and predictable, anyone can compute or steer it.
+// - Only stable within one run of the program: never store these values or compare them
+//   across machines. The HSS and the USIM run in the same process, so they agree.
+// - "|" separates the inputs so different inputs cannot join into the same string,
+//   and the salt ("mac", "res") keeps the two outputs different for the same K and RAND.
+std::size_t toy_mac(const std::string &K, std::uint64_t rand, std::uint64_t sqn)
+{
+    return std::hash<std::string>{}(std::format("{}|{}|{}|mac", K, rand, sqn));
+}
+
+std::size_t toy_res(const std::string &K, std::uint64_t rand)
+{
+    return std::hash<std::string>{}(std::format("{}|{}|res", K, rand));
+}

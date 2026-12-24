@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <iostream>
 #include <utility>
+#include <string>
+#include <unordered_map>
 
 constexpr std::uint16_t tick = 1;
 // safety net: any stall ends instead of hanging. Worst case is 5 attach attempts:
@@ -16,10 +18,23 @@ std::uint64_t now_ms = 0;
 int main()
 {
     std::queue<Msg> uplink, downlink;
-    USIM usim = USIM("42", "001010123456789");
+    std::string k = "42";
+    std::string imsi = "001010123456789";
 
+    
+    Subscriber sub = {
+        .k = k,
+        .sqn = 0,
+    };
+    
+    std::unordered_map<std::string, Subscriber> subscribers = {
+        {imsi, sub},
+    };
+    
+    Hss hss = Hss(std::move(subscribers), 42);
+    USIM usim = USIM(k, imsi);
     UE ue = UE(std::move(usim), uplink, downlink);
-    Network net = Network(uplink, downlink);
+    Network net = Network(uplink, downlink, std::move(hss));
     ue.start_random_access();
 
     int steps = 0;
