@@ -32,6 +32,7 @@ public:
     std::optional<std::uint16_t> c_rnti;
     int preamble = 0;
     bool attach_failed = false;
+    bool impostor = false; // fault case 1: knows the IMSI but not K, so it skips the USIM and guesses RES
 
     std::queue<Msg> &uplink;
     std::queue<Msg> &downlink;

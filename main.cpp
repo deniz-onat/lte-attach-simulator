@@ -7,6 +7,7 @@
 #include <iostream>
 #include <utility>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 constexpr std::uint16_t tick = 1;
@@ -15,8 +16,22 @@ constexpr std::uint16_t tick = 1;
 constexpr int STEP_LIMIT = 120000;
 std::uint64_t now_ms = 0;
 
-int main()
+int main(int argc, char *argv[])
 {
+    // one flag per SPEC fault case
+    bool impostor = false;
+    for (int i = 1; i < argc; ++i)
+    {
+        std::string_view arg = argv[i];
+        if (arg == "--impostor")
+            impostor = true;
+        else
+        {
+            std::cerr << "unknown flag " << arg << "\nusage: sim [--impostor]\n";
+            return 1;
+        }
+    }
+
     std::queue<Msg> uplink, downlink;
     std::string k = "42";
     std::string imsi = "001010123456789";
@@ -34,6 +49,7 @@ int main()
     Hss hss = Hss(std::move(subscribers), 42);
     USIM usim = USIM(k, imsi);
     UE ue = UE(std::move(usim), uplink, downlink);
+    ue.impostor = impostor;
     Network net = Network(uplink, downlink, std::move(hss));
     ue.start_random_access();
 
