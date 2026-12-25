@@ -44,6 +44,7 @@ void UE::t3410_expired(std::uint64_t now_ms)
     t3410_deadline_ms.reset();
     attach_attempts++;
     c_rnti.reset();
+    as_sec.reset(); // RRC release ends the AS security context
     rrc_state = RrcState::IDLE;
     emm_state = EmmState::DE_REGISTERED; // EMM-DEREGISTERED.ATTEMPTING-TO-ATTACH while T3411 runs
     if (attach_attempts >= ATTACH_ATTEMPT_LIMIT)
@@ -67,7 +68,7 @@ void UE::send_attach_req(std::uint64_t now_ms)
     Msg rrc_connection_setup_comp = {
         .layer = Layer::RRC,
         .type = MsgType::RRC_CONNECTION_SETUP_COMP,
-        .fields = {{"imsi", usim.imsi}, {"ue_caps", UE_CAPS}},
+        .fields = {{"imsi", usim.imsi}, {"ue_caps", UE_CAPS}, {"esm", "PDN_CONNECTIVITY_REQ"}},
         .nas = MsgType::ATTACH_REQ,
     };
 
@@ -88,7 +89,9 @@ void UE::abort_attach()
     t3411_deadline_ms.reset();
     c_rnti.reset();
     kasme.reset();
+    kenb.reset();
     nas_sec.reset();
+    as_sec.reset();
     rrc_state = RrcState::IDLE;
     emm_state = EmmState::DE_REGISTERED;
     attach_failed = true;
@@ -354,42 +357,24 @@ void UE::step(std::uint64_t now_ms)
         auto eea_it = msg.fields.find("eea");
         auto eia_it = msg.fields.find("eia");
         auto caps_it = msg.fields.find("ue_caps");
-        auto count_it = msg.fields.find("count");
-        auto mac_it = msg.fields.find("mac");
-        if (eea_it == msg.fields.end() || eia_it == msg.fields.end() || caps_it == msg.fields.end() || count_it == msg.fields.end() || mac_it == msg.fields.end())
+        if (eea_it == msg.fields.end() || eia_it == msg.fields.end() || caps_it == msg.fields.end())
         {
-            std::cout << "UE: " << to_string(msg.type) << " is missing a field (needs eea, eia, ue_caps, count, mac), dropping\n";
+            std::cout << "UE: " << to_string(msg.type) << " is missing eea, eia or ue_caps, dropping\n";
             break;
         }
-
-        std::uint32_t count = 0;
-        std::size_t mac = 0;
-        try
-        {
-            count = static_cast<std::uint32_t>(std::stoul(count_it->second));
-            mac = std::stoull(mac_it->second, nullptr, 16);
-        }
-        catch (const std::exception &e)
-        {
-            std::cout << "UE: unparseable " << to_string(msg.type) << " (count \"" << count_it->second << "\", mac \"" << mac_it->second << "\": " << e.what() << "), dropping\n";
-            break;
-        }
-        if (nas_sec && count < nas_sec->dl_count)
-        {
-            std::cout << "UE: " << to_string(msg.type) << " with old NAS COUNT " << count << " (expected >= " << nas_sec->dl_count << "), replay, dropping\n";
-            break;
-        }
-
         const std::string &eea = eea_it->second;
         const std::string &eia = eia_it->second;
+
         // The algorithm is read from a message not yet verified; safe because the MAC covers it.
-        std::size_t k_nas_int = toy_nas_int_key(*kasme, eia);
+        SecurityContext sec = nas_context(*kasme, eea, eia);
+        if (nas_sec)
+            sec.dl_count = nas_sec->dl_count; // a repeated command under the same K_ASME must carry a newer COUNT
 
         // 24.301 5.4.3.5: #23 UE security capabilities mismatch, #24 security mode rejected, unspecified
         const char *cause = nullptr;
-        if (toy_nas_mac(k_nas_int, /*uplink=*/false, msg) != mac)
+        if (!verify(msg, sec, /*uplink=*/false, "UE"))
         {
-            std::cout << "UE: " << to_string(msg.type) << " fails the integrity check, network does not hold my K_ASME (#24)\n";
+            std::cout << "UE: network does not hold my K_ASME, or the command is replayed (#24)\n";
             cause = "24";
         }
         else if (caps_it->second != UE_CAPS)
@@ -416,22 +401,123 @@ void UE::step(std::uint64_t now_ms)
             break;
         }
 
-        nas_sec = NasSecurity{.eea = eea, .eia = eia, .k_nas_int = k_nas_int, .ul_count = 0, .dl_count = count + 1};
+        nas_sec = sec;
         std::cout << "UE: " << to_string(msg.type) << " verified, NAS security on (" << eea << " ciphering, " << eia << " integrity)\n";
 
-        // ponytail: integrity-protected only; ciphering is not modelled because the message carries
-        // no payload here (real one: IMEISV). Ciphering is shown in PDCP (SPEC section F).
         Msg complete = {
             .layer = Layer::NAS,
             .type = MsgType::NAS_SECURITY_MODE_COMP,
-            .fields = {{"count", std::to_string(nas_sec->ul_count)}},
+            .fields = {},
             .nas = std::nullopt};
-        complete.fields["mac"] = std::format("{:#018x}", toy_nas_mac(nas_sec->k_nas_int, /*uplink=*/true, complete));
-        nas_sec->ul_count++;
+        std::uint32_t ul_count = nas_sec->ul_count;
+        protect(complete, *nas_sec, /*uplink=*/true);
+        // K_eNB = KDF(K_ASME, uplink NAS COUNT) (33.401 A.3); the MME derives the same from this message
+        kenb = toy_key(*kasme, std::format("kenb|{}", ul_count));
 
         std::cout << "UE -> MME:\n"
                   << to_string(complete) << "\n";
         uplink.push(std::move(complete));
+        break;
+    }
+
+    case MsgType::AS_SECURITY_MODE_CMD:
+    {
+        if (rrc_state != RrcState::CONNECTED || !kenb)
+        {
+            std::cout << "UE: unexpected " << to_string(msg.type) << " while RRC " << to_string(rrc_state) << (kenb ? "" : ", no K_eNB") << ", dropped\n";
+            break;
+        }
+        auto eea_it = msg.fields.find("eea");
+        auto eia_it = msg.fields.find("eia");
+        if (eea_it == msg.fields.end() || eia_it == msg.fields.end())
+        {
+            std::cout << "UE: " << to_string(msg.type) << " is missing eea or eia, dropping\n";
+            break;
+        }
+        const std::string &eea = eea_it->second;
+        const std::string &eia = eia_it->second;
+        if (!has_alg(UE_CAPS, eea) || !has_alg(UE_CAPS, eia) || eia == "EIA0")
+        {
+            std::cout << "UE: " << to_string(msg.type) << " selects " << eea << "/" << eia << ", not allowed, dropping\n";
+            break;
+        }
+
+        SecurityContext sec = as_context(*kenb, eea, eia);
+        if (!verify(msg, sec, /*uplink=*/false, "UE"))
+        {
+            // ponytail: real UE answers SecurityModeFailure; dropping leaves recovery to T3410
+            std::cout << "UE: dropping " << to_string(msg.type) << "\n";
+            break;
+        }
+        as_sec = sec;
+        std::cout << "UE: " << to_string(msg.type) << " verified, AS security on (" << eea << " ciphering, " << eia << " integrity, keys from K_eNB)\n";
+
+        Msg complete = {
+            .layer = Layer::RRC,
+            .type = MsgType::AS_SECURITY_MODE_COMP,
+            .fields = {},
+            .nas = std::nullopt};
+        protect(complete, *as_sec, /*uplink=*/true);
+        std::cout << "UE -> eNB:\n"
+                  << to_string(complete) << "\n";
+        uplink.push(std::move(complete));
+        break;
+    }
+
+    case MsgType::RRC_CONNECTION_RECONFIG:
+    {
+        if (emm_state != EmmState::REGISTERED_INITIATED || rrc_state != RrcState::CONNECTED || !nas_sec || !as_sec)
+        {
+            std::cout << "UE: unexpected " << to_string(msg.type) << " while EMM " << to_string(emm_state) << ", RRC " << to_string(rrc_state) << (as_sec ? "" : ", no AS security") << ", dropped\n";
+            break;
+        }
+        // ponytail: the only reconfiguration in this sim is the one carrying the Attach Accept
+        if (msg.nas != MsgType::ATTACH_ACC)
+        {
+            std::cout << "UE: " << to_string(msg.type) << " carries NAS " << (msg.nas ? to_string(*msg.nas) : "none") << ", expected ATTACH_ACC, dropping\n";
+            break;
+        }
+        auto ip_it = msg.fields.find("ip");
+        auto guti_it = msg.fields.find("guti");
+        if (ip_it == msg.fields.end() || guti_it == msg.fields.end())
+        {
+            std::cout << "UE: Attach Accept is missing ip or guti, dropping\n";
+            break;
+        }
+        if (!verify(msg, *as_sec, /*uplink=*/false, "UE"))
+        {
+            std::cout << "UE: dropping " << to_string(msg.type) << "\n";
+            break;
+        }
+
+        t3410_deadline_ms.reset();
+        attach_attempts = 0;
+        ip = ip_it->second;
+        guti = guti_it->second;
+        std::cout << "UE: Attach Accept, T3410 stopped, IP " << *ip << ", GUTI " << *guti << ", DRB1 up\n";
+
+        Msg reconfig_complete = {
+            .layer = Layer::RRC,
+            .type = MsgType::RRC_CONNECTION_RECONFIG_COMP,
+            .fields = {},
+            .nas = std::nullopt};
+        protect(reconfig_complete, *as_sec, /*uplink=*/true);
+        std::cout << "UE -> eNB:\n"
+                  << to_string(reconfig_complete) << "\n";
+        uplink.push(std::move(reconfig_complete));
+
+        Msg attach_complete = {
+            .layer = Layer::NAS,
+            .type = MsgType::NAS_ATTACH_COMP,
+            .fields = {{"esm", "ACTIVATE_DEFAULT_EPS_BEARER_CTX_ACC"}},
+            .nas = std::nullopt};
+        protect(attach_complete, *nas_sec, /*uplink=*/true);
+        std::cout << "UE -> MME:\n" // really carried in RRC ULInformationTransfer
+                  << to_string(attach_complete) << "\n";
+        uplink.push(std::move(attach_complete));
+
+        std::cout << "UE: EMM " << to_string(emm_state) << " -> REGISTERED\n";
+        emm_state = EmmState::REGISTERED;
         break;
     }
 

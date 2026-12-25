@@ -1,4 +1,6 @@
 #include "utils.hpp"
+#include <exception>
+#include <iostream>
 
 std::string to_string(Layer layer)
 {
@@ -176,22 +178,83 @@ std::size_t toy_kasme(std::size_t ck, std::size_t ik, std::uint64_t sqn)
     return toy_kdf(std::format("{}|{}", ck, ik), std::format("kasme|{}", sqn));
 }
 
-// K_NASint = KDF(K_ASME, "nas-int" + algorithm): a new algorithm gives a new key.
-std::size_t toy_nas_int_key(std::size_t kasme, const std::string &eia)
+// Child key = KDF(parent, label). The label names the key and its algorithm, so a new
+// algorithm gives a new key: K_NASint = KDF(K_ASME, "nas-int|EIA2"), K_eNB = KDF(K_ASME, "kenb|<count>").
+std::size_t toy_key(std::size_t parent, const std::string &label)
 {
-    return toy_kdf(std::format("{:#x}", kasme), "nas-int|" + eia);
+    return toy_kdf(std::format("{:#x}", parent), label);
 }
 
-// NAS-MAC over the message type and every field except "mac" (so the "count" field is covered:
-// a replayed message carries an old COUNT), plus the direction, so an uplink message cannot be
-// reflected back down as a valid downlink one. Real EIA1/EIA2 also take the bearer ID.
-std::size_t toy_nas_mac(std::size_t k_nas_int, bool uplink, const Msg &msg)
+SecurityContext nas_context(std::size_t kasme, const std::string &eea, const std::string &eia)
+{
+    return {.eea = eea, .eia = eia, .k_int = toy_key(kasme, "nas-int|" + eia), .k_enc = toy_key(kasme, "nas-enc|" + eea)};
+}
+
+SecurityContext as_context(std::size_t kenb, const std::string &eea, const std::string &eia)
+{
+    return {.eea = eea, .eia = eia, .k_int = toy_key(kenb, "rrc-int|" + eia), .k_enc = toy_key(kenb, "up-enc|" + eea)};
+}
+
+// Integrity MAC (stand-in for EIA1/EIA2, used for NAS and RRC alike) over the message type and
+// every field except "mac" (so "count" is covered: a replayed message carries an old COUNT),
+// plus the direction, so an uplink message cannot be reflected back down. Real EIA also takes
+// the bearer ID.
+std::size_t toy_eia_mac(std::size_t k_int, bool uplink, const Msg &msg)
 {
     std::string covered = to_string(msg.type);
     for (const auto &[name, value] : msg.fields)
         if (name != "mac")
             covered += std::format("|{}={}", name, value);
-    return toy_kdf(std::format("{:#x}", k_nas_int), std::format("nas-mac|{}|{}", uplink ? "ul" : "dl", covered));
+    return toy_kdf(std::format("{:#x}", k_int), std::format("mac|{}|{}", uplink ? "ul" : "dl", covered));
+}
+
+// Sender side: stamp the next COUNT and the MAC.
+// ponytail: integrity only; ciphering is shown once, in PDCP (SPEC section F).
+void protect(Msg &msg, SecurityContext &sec, bool uplink)
+{
+    std::uint32_t &count = uplink ? sec.ul_count : sec.dl_count;
+    msg.fields["count"] = std::to_string(count++);
+    msg.fields["mac"] = std::format("{:#018x}", toy_eia_mac(sec.k_int, uplink, msg));
+}
+
+// Receiver side: COUNT must not be older than expected (replay), MAC must match. On success the
+// expected COUNT moves past this message. Logs why it failed; the caller decides what to do.
+bool verify(const Msg &msg, SecurityContext &sec, bool uplink, const std::string &who)
+{
+    auto count_it = msg.fields.find("count");
+    auto mac_it = msg.fields.find("mac");
+    if (count_it == msg.fields.end() || mac_it == msg.fields.end())
+    {
+        std::cout << who << ": " << to_string(msg.type) << " is not protected (no count or mac)\n";
+        return false;
+    }
+
+    std::uint32_t count = 0;
+    std::size_t mac = 0;
+    try
+    {
+        count = static_cast<std::uint32_t>(std::stoul(count_it->second));
+        mac = std::stoull(mac_it->second, nullptr, 16);
+    }
+    catch (const std::exception &e)
+    {
+        std::cout << who << ": unparseable " << to_string(msg.type) << " (count \"" << count_it->second << "\", mac \"" << mac_it->second << "\": " << e.what() << ")\n";
+        return false;
+    }
+
+    std::uint32_t &expected = uplink ? sec.ul_count : sec.dl_count;
+    if (count < expected)
+    {
+        std::cout << who << ": " << to_string(msg.type) << " has old COUNT " << count << " (expected >= " << expected << "), replay\n";
+        return false;
+    }
+    if (toy_eia_mac(sec.k_int, uplink, msg) != mac)
+    {
+        std::cout << who << ": " << to_string(msg.type) << " fails the integrity check\n";
+        return false;
+    }
+    expected = count + 1;
+    return true;
 }
 
 // Exact token match in a comma list ("EEA0,EEA1,EIA1"), so "" or "EEA" never match.

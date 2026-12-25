@@ -13,6 +13,10 @@ void Network::drop_context()
     context.kasme.reset();
     context.ue_caps.reset();
     context.nas_sec.reset();
+    context.kenb.reset();
+    context.as_sec.reset();
+    context.ip.reset();
+    context.guti.reset();
 }
 
 void Network::send_attach_reject()
@@ -233,20 +237,17 @@ void Network::step()
             break;
         }
 
-        NasSecurity sec = {.eea = eea, .eia = eia, .k_nas_int = toy_nas_int_key(*context.kasme, eia)};
+        context.nas_sec = nas_context(*context.kasme, eea, eia);
         Msg security_mode_cmd = {
             .layer = Layer::NAS,
             .type = MsgType::NAS_SECURITY_MODE_CMD,
             .fields = {
                 {"eea", eea},
                 {"eia", eia},
-                {"ue_caps", caps}, // replayed, so the UE can detect a bidding-down attack
-                {"count", std::to_string(sec.dl_count)}},
+                {"ue_caps", caps}}, // replayed, so the UE can detect a bidding-down attack
             .nas = std::nullopt};
         // integrity-protected with the new K_NASint, not ciphered (the UE has no key yet to decipher it)
-        security_mode_cmd.fields["mac"] = std::format("{:#018x}", toy_nas_mac(sec.k_nas_int, /*uplink=*/false, security_mode_cmd));
-        sec.dl_count++;
-        context.nas_sec = sec;
+        protect(security_mode_cmd, *context.nas_sec, /*uplink=*/false);
 
         std::cout << "MME -> UE:\n" // really carried in S1AP Downlink NAS Transport + RRC DLInformationTransfer
                   << to_string(security_mode_cmd) << "\n";
@@ -256,43 +257,98 @@ void Network::step()
 
     case MsgType::NAS_SECURITY_MODE_COMP:
     {
-        if (!context.nas_sec)
+        if (!context.nas_sec || !context.kasme || !context.imsi)
         {
             std::cout << "MME: " << to_string(msg.type) << " but no Security Mode Command was sent, dropping\n";
             break;
         }
-        auto count_it = msg.fields.find("count");
-        auto mac_it = msg.fields.find("mac");
-        if (count_it == msg.fields.end() || mac_it == msg.fields.end())
+        if (!verify(msg, *context.nas_sec, /*uplink=*/true, "MME"))
         {
-            std::cout << "MME: " << to_string(msg.type) << " is missing count or mac, dropping\n";
+            std::cout << "MME: dropping " << to_string(msg.type) << "\n";
             break;
         }
+        const SecurityContext &nas = *context.nas_sec;
+        std::cout << "MME: NAS security on (" << nas.eea << " ciphering, " << nas.eia << " integrity)\n";
 
-        std::uint32_t count = 0;
-        std::size_t mac = 0;
-        try
+        // step 13: default bearer. ponytail: SGW/PGW is two log lines and a fixed address
+        context.ip = UE_IP;
+        std::cout << "MME -> SGW/PGW: Create Session Request (IMSI " << *context.imsi << ", APN " << APN << ")\n"
+                  << "SGW/PGW -> MME: Create Session Response (UE IP " << *context.ip << ", default bearer EBI 5)\n";
+
+        // K_eNB from K_ASME and the uplink NAS COUNT of this message (verify moved ul_count past it)
+        context.kenb = toy_key(*context.kasme, std::format("kenb|{}", nas.ul_count - 1));
+        context.guti = GUTI;
+        std::cout << "MME -> eNB: Initial Context Setup Request (K_eNB, UE security capabilities, NAS Attach Accept)\n"; // S1AP
+
+        // step 14: AS security, eNB <-> UE, keys from K_eNB.
+        // ponytail: the eNB reuses the MME's algorithm choice; a real eNB applies its own priority list
+        context.as_sec = as_context(*context.kenb, nas.eea, nas.eia);
+        Msg as_security_mode_cmd = {
+            .layer = Layer::RRC,
+            .type = MsgType::AS_SECURITY_MODE_CMD,
+            .fields = {{"eea", nas.eea}, {"eia", nas.eia}},
+            .nas = std::nullopt};
+        protect(as_security_mode_cmd, *context.as_sec, /*uplink=*/false); // integrity only, like the NAS one
+
+        std::cout << "eNB -> UE:\n"
+                  << to_string(as_security_mode_cmd) << "\n";
+        downlink.push(std::move(as_security_mode_cmd));
+        break;
+    }
+
+    case MsgType::AS_SECURITY_MODE_COMP:
+    {
+        if (!context.as_sec || !context.ip || !context.guti)
         {
-            count = static_cast<std::uint32_t>(std::stoul(count_it->second));
-            mac = std::stoull(mac_it->second, nullptr, 16);
-        }
-        catch (const std::exception &e)
-        {
-            std::cout << "MME: unparseable " << to_string(msg.type) << " (count \"" << count_it->second << "\", mac \"" << mac_it->second << "\": " << e.what() << "), dropping\n";
+            std::cout << "eNB: " << to_string(msg.type) << " but no AS Security Mode Command was sent, dropping\n";
             break;
         }
-        if (count < context.nas_sec->ul_count)
+        if (!verify(msg, *context.as_sec, /*uplink=*/true, "eNB"))
         {
-            std::cout << "MME: " << to_string(msg.type) << " with old NAS COUNT " << count << " (expected >= " << context.nas_sec->ul_count << "), replay, dropping\n";
+            std::cout << "eNB: dropping " << to_string(msg.type) << "\n";
             break;
         }
-        if (toy_nas_mac(context.nas_sec->k_nas_int, /*uplink=*/true, msg) != mac)
+        std::cout << "eNB: AS security on (" << context.as_sec->eea << " ciphering, " << context.as_sec->eia << " integrity)\n";
+
+        // step 15: DRB1 setup, carrying the Attach Accept + Activate Default EPS Bearer Context Request.
+        // ponytail: protected by the RRC MAC only; a real Attach Accept also has its own NAS MAC
+        Msg reconfig = {
+            .layer = Layer::RRC,
+            .type = MsgType::RRC_CONNECTION_RECONFIG,
+            .fields = {
+                {"drb", "1"},
+                {"esm", "ACTIVATE_DEFAULT_EPS_BEARER_CTX_REQ"},
+                {"apn", APN},
+                {"ip", *context.ip},
+                {"guti", *context.guti}},
+            .nas = MsgType::ATTACH_ACC};
+        protect(reconfig, *context.as_sec, /*uplink=*/false);
+
+        std::cout << "eNB -> UE:\n"
+                  << to_string(reconfig) << "\n";
+        downlink.push(std::move(reconfig));
+        break;
+    }
+
+    case MsgType::RRC_CONNECTION_RECONFIG_COMP:
+    {
+        if (!context.as_sec || !verify(msg, *context.as_sec, /*uplink=*/true, "eNB"))
         {
-            std::cout << "MME: " << to_string(msg.type) << " fails the integrity check, dropping\n";
+            std::cout << "eNB: dropping " << to_string(msg.type) << "\n";
             break;
         }
-        context.nas_sec->ul_count = count + 1;
-        std::cout << "MME: NAS security on (" << context.nas_sec->eea << " ciphering, " << context.nas_sec->eia << " integrity); next: create session (step 13, not modelled yet)\n";
+        std::cout << "eNB: DRB1 established\n";
+        break;
+    }
+
+    case MsgType::NAS_ATTACH_COMP:
+    {
+        if (!context.nas_sec || !verify(msg, *context.nas_sec, /*uplink=*/true, "MME"))
+        {
+            std::cout << "MME: dropping " << to_string(msg.type) << "\n";
+            break;
+        }
+        std::cout << "MME: Attach Complete, UE EMM-REGISTERED (IMSI " << context.imsi.value_or("?") << ", GUTI " << context.guti.value_or("?") << ", IP " << context.ip.value_or("?") << ")\n";
         break;
     }
 

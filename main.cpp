@@ -57,7 +57,9 @@ int main(int argc, char *argv[])
     ue.start_random_access();
 
     int steps = 0;
-    while (!ue.attach_failed && ue.ra_state != RaState::FAILED && ue.emm_state != EmmState::REGISTERED)
+    // REGISTERED alone is not the end: the network still has to read the UE's last messages
+    while (!ue.attach_failed && ue.ra_state != RaState::FAILED &&
+           !(ue.emm_state == EmmState::REGISTERED && uplink.empty() && downlink.empty()))
     {
         if (++steps > STEP_LIMIT)
         {

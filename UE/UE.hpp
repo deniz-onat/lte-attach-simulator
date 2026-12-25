@@ -34,7 +34,9 @@ public:
     std::optional<std::uint16_t> temp_c_rnti;
     std::optional<std::uint16_t> c_rnti;
     std::optional<std::size_t> kasme;
-    std::optional<NasSecurity> nas_sec; // set once the Security Mode Command is accepted
+    std::optional<std::size_t> kenb;         // derived when the NAS Security Mode Complete is sent
+    std::optional<SecurityContext> nas_sec; // set once the NAS Security Mode Command is accepted
+    std::optional<SecurityContext> as_sec;  // set once the AS Security Mode Command is accepted
     int preamble = 0;
     bool attach_failed = false;
     bool impostor = false; // fault case 1: knows the IMSI but not K, so it skips the USIM and guesses RES

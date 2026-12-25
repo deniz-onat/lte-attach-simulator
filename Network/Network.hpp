@@ -17,11 +17,18 @@ struct UeContext
     std::optional<std::size_t> xres;
     std::optional<std::size_t> kasme;
     std::optional<std::string> ue_caps;  // as received in the Attach Request, replayed in the Security Mode Command
-    std::optional<NasSecurity> nas_sec; // set when the Security Mode Command is sent
+    std::optional<SecurityContext> nas_sec; // set when the NAS Security Mode Command is sent
+    std::optional<std::size_t> kenb;         // MME derives it, hands it to the eNB (Initial Context Setup)
+    std::optional<SecurityContext> as_sec;  // eNB side, set when the AS Security Mode Command is sent
+    std::optional<std::string> ip, guti;
 };
 
 class Network
 {
+    // ponytail: one UE, so one fixed IP, GUTI and APN; a real PGW draws the IP from a pool
+    static constexpr const char *APN = "internet";
+    static constexpr const char *UE_IP = "10.45.0.2";
+    static constexpr const char *GUTI = "001-01-8001-01-c0ffee01"; // MCC-MNC-MMEGI-MMEC-M-TMSI
 
 private:
     UeContext context;

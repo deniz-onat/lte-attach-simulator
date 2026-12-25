@@ -81,12 +81,12 @@ struct Msg
     std::optional<MsgType> nas;
 };
 
-// NAS security context: built from K_ASME by the Security Mode Command, the same on both sides.
-// COUNTs are the next value to send / the lowest value still accepted (replay protection).
-struct NasSecurity
+// Security context, one per stratum: NAS (UE <-> MME, keys from K_ASME) and AS (UE <-> eNB,
+// keys from K_eNB). COUNTs are the next value to send / the lowest value still accepted.
+struct SecurityContext
 {
-    std::string eea, eia; // selected ciphering and integrity algorithms
-    std::size_t k_nas_int;
+    std::string eea, eia;     // selected ciphering and integrity algorithms
+    std::size_t k_int, k_enc; // NAS: K_NASint, K_NASenc; AS: K_RRCint, K_UPenc (real AS also has K_RRCenc)
     std::uint32_t ul_count = 0, dl_count = 0;
 };
 
