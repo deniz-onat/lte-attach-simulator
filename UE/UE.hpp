@@ -1,19 +1,9 @@
 #pragma once
 #include "../utils/types.hpp"
 #include "../utils/utils.hpp"
+#include "USIM.hpp"
 #include <queue>
 
-class USIM
-{
-private:
-    std::string k;
-    int highest_sqn = 0;
-
-public:
-    USIM(std::string k, std::string imsi);
-    std::string imsi;
-    AuthResult authenticate(const std::string &rand, const std::string &autn);
-};
 
 class UE
 {

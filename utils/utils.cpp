@@ -40,6 +40,8 @@ std::string to_string(MsgType type)
         return "AUTH_REQ";
     case MsgType::AUTH_RES:
         return "AUTH_RES";
+    case MsgType::AUTH_FAIL:
+        return "AUTH_FAIL";
     case MsgType::NAS_SECURITY_MODE_CMD:
         return "NAS_SECURITY_MODE_CMD";
     case MsgType::NAS_SECURITY_MODE_COMP:
@@ -95,6 +97,32 @@ std::string to_string(const RaState ra_state)
         return "WAIT_MSG4";
     case RaState::FAILED:
         return "FAILED";
+    }
+    return "UNKNOWN";
+}
+
+std::string to_string(RrcState state)
+{
+    switch (state)
+    {
+    case RrcState::IDLE:
+        return "IDLE";
+    case RrcState::CONNECTED:
+        return "CONNECTED";
+    }
+    return "UNKNOWN";
+}
+
+std::string to_string(EmmState state)
+{
+    switch (state)
+    {
+    case EmmState::REGISTERED:
+        return "REGISTERED";
+    case EmmState::REGISTERED_INITIATED:
+        return "REGISTERED_INITIATED";
+    case EmmState::DE_REGISTERED:
+        return "DE_REGISTERED";
     }
     return "UNKNOWN";
 }

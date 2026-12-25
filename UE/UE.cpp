@@ -3,13 +3,6 @@
 #include <iostream>
 #include <exception>
 
-USIM::USIM(std::string k, std::string imsi) : k(std::move(k)), imsi(std::move(imsi)) {}
-
-AuthResult USIM::authenticate(const std::string &rand, const std::string &autn)
-{
-    return {AuthStatus::MAC_FAILURE, ""};
-}
-
 UE::UE(USIM usim, std::queue<Msg> &uplink, std::queue<Msg> &downlink) : usim(std::move(usim)), uplink(uplink), downlink(downlink) {}
 
 void UE::start_random_access()
@@ -55,7 +48,7 @@ void UE::t3410_expired(std::uint64_t now_ms)
     emm_state = EmmState::DE_REGISTERED; // EMM-DEREGISTERED.ATTEMPTING-TO-ATTACH while T3411 runs
     if (attach_attempts >= ATTACH_ATTEMPT_LIMIT)
     {
-        std::cout << "UE: attach failed after " << attach_attempts << " attempts, giving up, EMM DE_REGISTERED\n";
+        std::cout << "UE: attach failed after " << attach_attempts << " attempts, giving up, EMM " << to_string(emm_state) << "\n";
         attach_failed = true;
         return;
     }
@@ -82,6 +75,7 @@ void UE::send_attach_req(std::uint64_t now_ms)
               << to_string(rrc_connection_setup_comp) << "\n";
     uplink.push(std::move(rrc_connection_setup_comp));
 
+    std::cout << "UE: EMM " << to_string(emm_state) << " -> REGISTERED_INITIATED, T3410 started (" << T3410_MS / 1000 << " s)\n";
     emm_state = EmmState::REGISTERED_INITIATED;
     t3410_deadline_ms = now_ms + T3410_MS;
 }
@@ -240,6 +234,87 @@ void UE::step(std::uint64_t now_ms)
         std::cout << "UE: contention resolution won, RRC CONNECTED, C-RNTI " << std::format("{:#06x}", *c_rnti) << "\n";
         send_attach_req(now_ms);
 
+        break;
+    }
+    case MsgType::AUTH_REQ:
+    {
+
+        if (emm_state != EmmState::REGISTERED_INITIATED || rrc_state != RrcState::CONNECTED)
+        {
+            std::cout << "UE: unexpected " << to_string(msg.type) << " while EMM " << to_string(emm_state) << ", RRC " << to_string(rrc_state) << ", dropped\n";
+            break;
+        }
+
+        auto rand_it = msg.fields.find("rand");
+        auto sqn_it = msg.fields.find("sqn");
+        auto mac_it = msg.fields.find("mac");
+        if (rand_it == msg.fields.end() || sqn_it == msg.fields.end() || mac_it == msg.fields.end())
+        {
+            std::cout << "UE: " << to_string(msg.type) << " is missing" << (rand_it == msg.fields.end() ? " rand" : "") << (sqn_it == msg.fields.end() ? " sqn" : "") << (mac_it == msg.fields.end() ? " mac" : "") << ", dropping\n";
+            break;
+        }
+
+        std::uint64_t rand = 0, sqn = 0;
+        std::size_t mac = 0;
+        try
+        {
+            // base 16: the fields are "0x..." hex; stoull because these are 64-bit values
+            rand = std::stoull(rand_it->second, nullptr, 16);
+            sqn = std::stoull(sqn_it->second, nullptr, 16);
+            mac = std::stoull(mac_it->second, nullptr, 16);
+        }
+        catch (const std::exception &e) // std::invalid_argument or std::out_of_range
+        {
+            std::cout << "UE: unparseable " << to_string(msg.type) << " (rand \"" << rand_it->second << "\", sqn \"" << sqn_it->second << "\", mac \"" << mac_it->second << "\": " << e.what() << "), dropping\n";
+            break;
+        }
+
+        AuthResult result = usim.authenticate(rand, sqn, mac);
+
+        Msg response;
+
+        switch (result.state)
+        {
+        case AuthStatus::SYNC_FAILURE:
+        {
+            std::cout << "UE: USIM rejects " << to_string(msg.type) << ": SQN " << std::format("{:#014x}", sqn) << " is not fresh (synch failure, cause #21)\n";
+
+            response = {
+                .layer = Layer::NAS,
+                .type = MsgType::AUTH_FAIL,
+                .fields = {
+                    {"cause", "21"}},
+                .nas = std::nullopt};
+            break;
+        }
+        case AuthStatus::MAC_FAILURE:
+        {
+            std::cout << "UE: USIM rejects " << to_string(msg.type) << ": MAC does not match, network does not know K (MAC failure, cause #20)\n";
+
+            response = {
+                .layer = Layer::NAS,
+                .type = MsgType::AUTH_FAIL,
+                .fields = {
+                    {"cause", "20"}},
+                .nas = std::nullopt};
+            break;
+        }
+        case AuthStatus::OK:
+        {
+            response = {
+                .layer = Layer::NAS,
+                .type = MsgType::AUTH_RES,
+                .fields = {
+                    {"res", std::format("{:#018x}", *result.res)}},
+                .nas = std::nullopt};
+            break;
+        }
+        }
+
+        std::cout << "UE -> MME:\n" // really carried in RRC ULInformationTransfer + S1AP Uplink NAS Transport
+                  << to_string(response) << "\n";
+
+        uplink.push(std::move(response));
         break;
     }
 

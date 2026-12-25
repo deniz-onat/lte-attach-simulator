@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <map>
 #include <optional>
@@ -27,6 +29,7 @@ enum class MsgType
 
     AUTH_REQ,
     AUTH_RES,
+    AUTH_FAIL,
 
     NAS_SECURITY_MODE_CMD,
     NAS_SECURITY_MODE_COMP,
@@ -78,5 +81,5 @@ struct Msg
 struct AuthResult
 {
     AuthStatus state;
-    std::string res;
+    std::optional<std::size_t> res; // set only when state == OK
 };
