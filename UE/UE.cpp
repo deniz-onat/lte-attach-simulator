@@ -87,6 +87,7 @@ void UE::abort_attach()
     t3410_deadline_ms.reset();
     t3411_deadline_ms.reset();
     c_rnti.reset();
+    kasme.reset();
     rrc_state = RrcState::IDLE;
     emm_state = EmmState::DE_REGISTERED;
     attach_failed = true;
@@ -321,6 +322,8 @@ void UE::step(std::uint64_t now_ms)
         }
         case AuthStatus::OK:
         {
+            if (result.ck && result.ik) // the impostor has no K, so no CK/IK and no K_ASME
+                kasme = toy_kasme(*result.ck, *result.ik, sqn);
             response = {
                 .layer = Layer::NAS,
                 .type = MsgType::AUTH_RES,

@@ -15,6 +15,7 @@ struct UeContext
     std::optional<std::string> ue_id;
     std::optional<std::string> imsi;
     std::optional<std::size_t> xres;
+    std::optional<std::size_t> kasme;
 };
 
 class Network

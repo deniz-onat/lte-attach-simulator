@@ -10,6 +10,7 @@ void Network::drop_context()
     context.imsi.reset();
     context.ue_id.reset();
     context.xres.reset();
+    context.kasme.reset();
 }
 
 void Network::send_attach_reject()
@@ -146,6 +147,7 @@ void Network::step()
 
         context.imsi = imsi_it->second;
         context.xres = auth_vector->xres;
+        context.kasme = auth_vector->kasme;
 
         Msg auth_req = {
             .layer = Layer::NAS,

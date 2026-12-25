@@ -30,6 +30,7 @@ public:
     std::optional<std::uint64_t> ue_id;
     std::optional<std::uint16_t> temp_c_rnti;
     std::optional<std::uint16_t> c_rnti;
+    std::optional<std::size_t> kasme;
     int preamble = 0;
     bool attach_failed = false;
     bool impostor = false; // fault case 1: knows the IMSI but not K, so it skips the USIM and guesses RES
