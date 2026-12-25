@@ -26,6 +26,7 @@ void UE::start_random_access()
 void UE::ra_atempt_failed()
 {
     temp_c_rnti.reset();
+    contention_deadline_ms.reset();
 
     if (ra_attempts >= RA_ATTEMPT_LIMIT)
     {
@@ -112,6 +113,12 @@ void UE::step(std::uint64_t now_ms)
         t3411_expired();
         return;
     }
+    if (contention_deadline_ms && now_ms >= *contention_deadline_ms)
+    {
+        std::cout << "UE: contention resolution timer expired at " << now_ms << " ms, no Msg4, random access attempt " << ra_attempts << " failed\n";
+        ra_atempt_failed();
+        return;
+    }
     if (downlink.empty())
         return;
 
@@ -188,6 +195,7 @@ void UE::step(std::uint64_t now_ms)
                   << to_string(msg_3) << "\n";
         uplink.push(std::move(msg_3));
         ra_state = RaState::WAIT_MSG4;
+        contention_deadline_ms = now_ms + CONTENTION_RESOLUTION_MS;
         break;
     }
 
@@ -198,6 +206,7 @@ void UE::step(std::uint64_t now_ms)
             std::cout << "UE: unexpected " << to_string(msg.type) << " while " << to_string(ra_state) << ", dropped\n";
             return;
         }
+        contention_deadline_ms.reset();
 
         auto ue_id_it = msg.fields.find("ue_id");
         if (ue_id_it == msg.fields.end())
@@ -445,7 +454,7 @@ void UE::step(std::uint64_t now_ms)
         SecurityContext sec = as_context(*kenb, eea, eia);
         if (!verify(msg, sec, /*uplink=*/false, "UE"))
         {
-            // ponytail: real UE answers SecurityModeFailure; dropping leaves recovery to T3410
+            // a real UE answers with SecurityModeFailure; here T3410 takes care of recovery
             std::cout << "UE: dropping " << to_string(msg.type) << "\n";
             break;
         }
@@ -471,7 +480,7 @@ void UE::step(std::uint64_t now_ms)
             std::cout << "UE: unexpected " << to_string(msg.type) << " while EMM " << to_string(emm_state) << ", RRC " << to_string(rrc_state) << (as_sec ? "" : ", no AS security") << ", dropped\n";
             break;
         }
-        // ponytail: the only reconfiguration in this sim is the one carrying the Attach Accept
+        // the only reconfiguration in this sim is the one carrying the Attach Accept
         if (msg.nas != MsgType::ATTACH_ACC)
         {
             std::cout << "UE: " << to_string(msg.type) << " carries NAS " << (msg.nas ? to_string(*msg.nas) : "none") << ", expected ATTACH_ACC, dropping\n";

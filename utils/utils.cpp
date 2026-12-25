@@ -173,8 +173,8 @@ std::size_t toy_kdf(const std::string &key, const std::string &s)
 }
 
 // K_ASME = KDF(CK || IK, S). Shared by the HSS and the phone (ME) so both derive the same key.
-// ponytail: real S also has the serving network ID (MCC/MNC) and SQN XOR AK; the sim has
-// no PLMN yet, add it to S with SIB1 (SPEC section A).
+// The real S also has the serving network ID (MCC/MNC) and SQN XOR AK. Add the PLMN once
+// SIB1 is simulated (SPEC section A).
 std::size_t toy_kasme(std::size_t ck, std::size_t ik, std::uint64_t sqn)
 {
     return toy_kdf(std::format("{}|{}", ck, ik), std::format("kasme|{}", sqn));
@@ -211,7 +211,7 @@ std::size_t toy_eia_mac(std::size_t k_int, bool uplink, const Msg &msg)
 }
 
 // Sender side: stamp the next COUNT and the MAC.
-// ponytail: integrity only; ciphering is shown once, in PDCP (SPEC section F).
+// Integrity only. Ciphering is done for user data in PDCP (SPEC section F).
 void protect(Msg &msg, SecurityContext &sec, bool uplink)
 {
     std::uint32_t &count = uplink ? sec.ul_count : sec.dl_count;

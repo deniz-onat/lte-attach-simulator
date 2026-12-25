@@ -29,7 +29,7 @@ struct UeContext
 
 class Network
 {
-    // ponytail: one UE, so one fixed IP, GUTI and APN; a real PGW draws the IP from a pool
+    // one UE only, so fixed IP, GUTI and APN (a real PGW assigns the IP from a pool)
     static constexpr const char *APN = "internet";
     static constexpr const char *UE_IP = "10.45.0.2";
     static constexpr const char *GUTI = "001-01-8001-01-c0ffee01"; // MCC-MNC-MMEGI-MMEC-M-TMSI
@@ -46,6 +46,8 @@ private:
 
 public:
     Network(std::queue<Msg> &uplink, std::queue<Msg> &downlink, Hss hss);
-    bool bidding_down = false; // fault case: an attacker strips the strong algorithms from the unprotected Attach Request
+    bool bidding_down = false;     // an attacker strips the strong algorithms from the unprotected Attach Request
+    bool msg4_lost = false;        // Msg4 (RRC Connection Setup) never reaches the UE
+    bool no_attach_accept = false; // the RRC Reconfiguration with the Attach Accept is never sent
     void step();
 };

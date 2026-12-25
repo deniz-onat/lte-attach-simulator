@@ -15,6 +15,7 @@ public:
     static constexpr int ATTACH_ATTEMPT_LIMIT = 5;  // attach attempt counter limit (24.301)
     static constexpr std::uint64_t T3410_MS = 15000; // attach request sent -> Attach Accept
     static constexpr std::uint64_t T3411_MS = 10000; // wait before retrying a failed attach
+    static constexpr std::uint64_t CONTENTION_RESOLUTION_MS = 64; // mac-ContentionResolutionTimer, sf64 (36.321)
     // UE security capabilities, sent unprotected in the Attach Request (real UE: a bitmap in the
     // UE network capability IE). EEA0/EIA0 = null, EEA1/EIA1 = SNOW 3G, EEA2/EIA2 = AES.
     static constexpr std::size_t UL_TB_BYTES = 24; // uplink grant per TTI for the data
@@ -28,6 +29,7 @@ public:
 
     std::optional<std::uint64_t> t3410_deadline_ms; // empty = stopped
     std::optional<std::uint64_t> t3411_deadline_ms; // empty = stopped
+    std::optional<std::uint64_t> contention_deadline_ms; // runs from Msg3 until Msg4
     int attach_attempts = 0;
     int ra_attempts = 0;
 

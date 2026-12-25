@@ -115,6 +115,11 @@ void Network::step()
             break;
         }
         context.ue_id = ue_id_it->second;
+        if (msg4_lost)
+        {
+            std::cout << "eNB: Msg4 lost on the air (--msg4-lost)\n";
+            break;
+        }
 
         Msg rrc_connection_setup = {
             .layer = Layer::RRC,
@@ -273,7 +278,7 @@ void Network::step()
         const SecurityContext &nas = *context.nas_sec;
         std::cout << "MME: NAS security on (" << nas.eea << " ciphering, " << nas.eia << " integrity)\n";
 
-        // step 13: default bearer. ponytail: SGW/PGW is two log lines and a fixed address
+        // step 13: default bearer. The SGW/PGW is only these log lines and a fixed address
         context.ip = UE_IP;
         std::cout << "MME -> SGW/PGW: Create Session Request (IMSI " << *context.imsi << ", APN " << APN << ")\n"
                   << "SGW/PGW -> MME: Create Session Response (UE IP " << *context.ip << ", default bearer EBI 5)\n";
@@ -284,7 +289,7 @@ void Network::step()
         std::cout << "MME -> eNB: Initial Context Setup Request (K_eNB, UE security capabilities, NAS Attach Accept)\n"; // S1AP
 
         // step 14: AS security, eNB <-> UE, keys from K_eNB.
-        // ponytail: the eNB reuses the MME's algorithm choice; a real eNB applies its own priority list
+        // the eNB reuses the MME's algorithms; a real eNB has its own priority list
         context.as_sec = as_context(*context.kenb, nas.eea, nas.eia);
         Msg as_security_mode_cmd = {
             .layer = Layer::RRC,
@@ -312,9 +317,14 @@ void Network::step()
             break;
         }
         std::cout << "eNB: AS security on (" << context.as_sec->eea << " ciphering, " << context.as_sec->eia << " integrity)\n";
+        if (no_attach_accept)
+        {
+            std::cout << "eNB: RRC Reconfiguration with the Attach Accept not sent (--no-attach-accept)\n";
+            break;
+        }
 
         // step 15: DRB1 setup, carrying the Attach Accept + Activate Default EPS Bearer Context Request.
-        // ponytail: protected by the RRC MAC only; a real Attach Accept also has its own NAS MAC
+        // only the RRC MAC protects this; a real Attach Accept also carries its own NAS MAC
         Msg reconfig = {
             .layer = Layer::RRC,
             .type = MsgType::RRC_CONNECTION_RECONFIG,
@@ -359,7 +369,7 @@ void Network::step()
     {
         auto cause_it = msg.fields.find("cause");
         std::cout << "MME: UE rejects the Security Mode Command (cause #" << (cause_it == msg.fields.end() ? "none" : cause_it->second) << "), aborting attach\n";
-        // ponytail: 24.301 only says abort the procedure; Attach Reject ends the run at once instead of 5 x T3410
+        // 24.301 only says to abort the procedure; Attach Reject ends the run now instead of after 5 x T3410
         drop_context();
         send_attach_reject();
         break;

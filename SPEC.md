@@ -84,9 +84,9 @@ Each line is one log entry: `[step] FROM -> TO  LAYER  Message (key fields)`.
 Add a command-line flag per case. Each must end in a defined state with a clear log, never a hang:
 1. **Impostor UE** (`--impostor`): the UE knows the IMSI but not K, so it skips the AUTN check and sends a guessed RES -> RES != XRES -> MME sends `Authentication Reject` -> UE goes DEREGISTERED, no retry.
    (Not "wrong key on the SIM": a genuine USIM with a wrong K fails its own MAC check first and never computes RES. That gives `Authentication Failure (cause #20)`, the same path as case 2.)
-2. **Fake network:** AUTN check fails on the UE -> UE sends `Authentication Failure (cause #20 MAC failure)`.
-3. **Msg4 lost:** UE retries random access (cap at 3 attempts).
-4. **Attach Accept never arrives:** T3410 expires -> UE retries the attach (cap at 5, as the spec does).
+2. **Fake network** (`--fake-network`): AUTN check fails on the UE -> UE sends `Authentication Failure (cause #20 MAC failure)`.
+3. **Msg4 lost** (`--msg4-lost`): UE retries random access (cap at 3 attempts).
+4. **Attach Accept never arrives** (`--no-attach-accept`): T3410 expires -> UE retries the attach (cap at 5, as the spec does).
 
 ## 6. Extension: data-path receiver (only if time is left)
 
