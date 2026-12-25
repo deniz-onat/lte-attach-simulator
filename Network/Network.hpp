@@ -14,7 +14,7 @@ struct UeContext
     std::uint16_t temp_c_rnti;
     std::optional<std::string> ue_id;
     std::optional<std::string> imsi;
-    std::optional<std::uint64_t> xres;
+    std::optional<std::size_t> xres;
 };
 
 class Network
@@ -27,6 +27,8 @@ private:
     Hss hss;
 
     void send_attach_reject();
+    void send_auth_reject();
+    void drop_context();
 
 public:
     Network(std::queue<Msg> &uplink, std::queue<Msg> &downlink, Hss hss);

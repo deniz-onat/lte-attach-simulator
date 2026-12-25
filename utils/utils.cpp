@@ -42,6 +42,8 @@ std::string to_string(MsgType type)
         return "AUTH_RES";
     case MsgType::AUTH_FAIL:
         return "AUTH_FAIL";
+    case MsgType::AUTH_REJ:
+        return "AUTH_REJ";
     case MsgType::NAS_SECURITY_MODE_CMD:
         return "NAS_SECURITY_MODE_CMD";
     case MsgType::NAS_SECURITY_MODE_COMP:
@@ -56,6 +58,8 @@ std::string to_string(MsgType type)
         return "RRC_CONNECTION_RECONFIG_COMP";
     case MsgType::NAS_ATTACH_COMP:
         return "NAS_ATTACH_COMP";
+    case MsgType::ATTACH_REJ:
+        return "ATTACH_REJ";
     }
     // No default above, so -Wswitch flags any MsgType added later without a
     // case.

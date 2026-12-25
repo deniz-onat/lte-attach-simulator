@@ -5,6 +5,42 @@ Network::Network(std::queue<Msg> &uplink, std::queue<Msg> &downlink, Hss hss)
 {
 }
 
+void Network::drop_context()
+{
+    context.imsi.reset();
+    context.ue_id.reset();
+    context.xres.reset();
+}
+
+void Network::send_attach_reject()
+{
+    Msg reject = {
+        .layer=Layer::NAS,
+        .type=MsgType::ATTACH_REJ,
+        .fields={},
+        .nas=std::nullopt,
+    };
+
+    std::cout<<"MME -> UE:\n"<<to_string(reject)<<"\n";
+    downlink.push(std::move(reject));
+}
+
+// Authentication Reject: the UE failed authentication (RES != XRES). Unlike Attach Reject,
+// the UE must treat its SIM as invalid for EPS and not retry.
+void Network::send_auth_reject()
+{
+    Msg reject = {
+        .layer = Layer::NAS,
+        .type = MsgType::AUTH_REJ,
+        .fields = {},
+        .nas = std::nullopt,
+    };
+
+    std::cout << "MME -> UE:\n"
+              << to_string(reject) << "\n";
+    downlink.push(std::move(reject));
+}
+
 void Network::step()
 {
     if (uplink.empty())
@@ -88,7 +124,8 @@ void Network::step()
 
     case MsgType::RRC_CONNECTION_SETUP_COMP:
     {
-        if(msg.nas != MsgType::ATTACH_REQ){
+        if (msg.nas != MsgType::ATTACH_REQ)
+        {
             std::cout << "eNB: " << to_string(msg.type) << " carries NAS " << (msg.nas ? to_string(*msg.nas) : "none") << ", expected ATTACH_REQ, dropping\n";
             break;
         }
@@ -99,10 +136,10 @@ void Network::step()
             std::cout << "MME: missing imsi in Attach Request (" << to_string(msg.type) << "), dropping\n";
             break;
         }
-        
-        
+
         auto auth_vector = hss.get_auth_vector(imsi_it->second);
-        if(!auth_vector){
+        if (!auth_vector)
+        {
             std::cout << "MME: no authentication vector for IMSI " << imsi_it->second << ", rejecting attach (Attach Reject not modelled yet)\n";
             break;
         }
@@ -125,6 +162,84 @@ void Network::step()
         downlink.push(std::move(auth_req));
         break;
     }
+
+    case MsgType::AUTH_RES:
+    {
+
+        auto res_it = msg.fields.find("res");
+        if (res_it == msg.fields.end())
+        {
+            std::cout << "MME: " << to_string(msg.type) << " carries no res, dropping context and rejecting attach\n";
+            drop_context();
+            send_attach_reject();
+            break;
+        }
+
+        std::size_t res;
+        try
+        {
+            res = std::stoull(res_it->second, nullptr, 16);
+        }
+        catch (const std::exception &e)
+        {
+            std::cout << "MME: unparseable " << to_string(msg.type) << " (res \"" << res_it->second << "\": " << e.what() << "), dropping\n";
+            drop_context();
+            send_attach_reject();
+            break;
+        }
+        if(!context.xres){
+            // log
+            break;
+        }
+        if (res != *context.xres)
+        {
+            std::cout << "MME: RES " << std::format("{:#018x}", res) << " != XRES " << std::format("{:#018x}", *context.xres) << ", UE does not know K, rejecting\n";
+            drop_context();
+            send_auth_reject();
+            break;
+        }
+        context.xres.reset();
+
+        Msg security_mode_cmd = {
+            .layer = Layer::NAS,
+            .type = MsgType::NAS_SECURITY_MODE_CMD,
+            .fields = {},
+            .nas = std::nullopt};
+
+        std::cout << "MME: RES matches XRES, UE authenticated\n";
+        std::cout << "MME -> UE:\n" // really carried in S1AP Downlink NAS Transport + RRC DLInformationTransfer
+                  << to_string(security_mode_cmd) << "\n";
+        downlink.push(std::move(security_mode_cmd));
+        break;
+    }
+
+    case MsgType::AUTH_FAIL:
+    {
+        auto cause_it = msg.fields.find("cause");
+        // else-if chain: cause_it->second is only read once cause_it is known to be valid
+        if (cause_it == msg.fields.end())
+        {
+            std::cout << "MME: " << to_string(msg.type) << " carries no cause\n";
+        }
+        else if (cause_it->second == "20")
+        {
+            std::cout << "MME: UE reports MAC failure (#20): it rejects this network as not knowing K\n";
+        }
+        else if (cause_it->second == "21")
+        {
+            // real MME: take AUTS from the message, let the HSS resync its SQN, retry with a new vector
+            std::cout << "MME: UE reports synch failure (#21), SQN resynchronisation not modelled\n";
+        }
+        else
+        {
+            std::cout << "MME: " << to_string(msg.type) << " with unknown cause \"" << cause_it->second << "\"\n";
+        }
+
+        drop_context();
+        send_attach_reject();
+        break;
+    }
+
     default:
         std::cout << (msg.layer == Layer::NAS ? "MME" : "eNB") << ": unexpected " << to_string(msg.type) << ", dropped\n";
         break;

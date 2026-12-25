@@ -30,6 +30,7 @@ enum class MsgType
     AUTH_REQ,
     AUTH_RES,
     AUTH_FAIL,
+    AUTH_REJ,
 
     NAS_SECURITY_MODE_CMD,
     NAS_SECURITY_MODE_COMP,
@@ -40,7 +41,8 @@ enum class MsgType
     RRC_CONNECTION_RECONFIG,
     RRC_CONNECTION_RECONFIG_COMP,
 
-    NAS_ATTACH_COMP
+    NAS_ATTACH_COMP,
+    ATTACH_REJ
 };
 
 enum class RrcState
