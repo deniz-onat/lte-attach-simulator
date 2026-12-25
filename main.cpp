@@ -19,15 +19,17 @@ std::uint64_t now_ms = 0;
 int main(int argc, char *argv[])
 {
     // one flag per SPEC fault case
-    bool impostor = false;
+    bool impostor = false, bidding_down = false;
     for (int i = 1; i < argc; ++i)
     {
         std::string_view arg = argv[i];
         if (arg == "--impostor")
             impostor = true;
+        else if (arg == "--bidding-down")
+            bidding_down = true;
         else
         {
-            std::cerr << "unknown flag " << arg << "\nusage: sim [--impostor]\n";
+            std::cerr << "unknown flag " << arg << "\nusage: sim [--impostor] [--bidding-down]\n";
             return 1;
         }
     }
@@ -51,6 +53,7 @@ int main(int argc, char *argv[])
     UE ue = UE(std::move(usim), uplink, downlink);
     ue.impostor = impostor;
     Network net = Network(uplink, downlink, std::move(hss));
+    net.bidding_down = bidding_down;
     ue.start_random_access();
 
     int steps = 0;

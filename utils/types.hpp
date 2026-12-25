@@ -34,6 +34,7 @@ enum class MsgType
 
     NAS_SECURITY_MODE_CMD,
     NAS_SECURITY_MODE_COMP,
+    NAS_SECURITY_MODE_REJ,
 
     AS_SECURITY_MODE_CMD,
     AS_SECURITY_MODE_COMP,
@@ -78,6 +79,15 @@ struct Msg
     MsgType type;
     std::map<std::string, std::string> fields;
     std::optional<MsgType> nas;
+};
+
+// NAS security context: built from K_ASME by the Security Mode Command, the same on both sides.
+// COUNTs are the next value to send / the lowest value still accepted (replay protection).
+struct NasSecurity
+{
+    std::string eea, eia; // selected ciphering and integrity algorithms
+    std::size_t k_nas_int;
+    std::uint32_t ul_count = 0, dl_count = 0;
 };
 
 struct AuthResult

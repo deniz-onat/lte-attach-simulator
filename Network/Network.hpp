@@ -16,6 +16,8 @@ struct UeContext
     std::optional<std::string> imsi;
     std::optional<std::size_t> xres;
     std::optional<std::size_t> kasme;
+    std::optional<std::string> ue_caps;  // as received in the Attach Request, replayed in the Security Mode Command
+    std::optional<NasSecurity> nas_sec; // set when the Security Mode Command is sent
 };
 
 class Network
@@ -33,5 +35,6 @@ private:
 
 public:
     Network(std::queue<Msg> &uplink, std::queue<Msg> &downlink, Hss hss);
+    bool bidding_down = false; // fault case: an attacker strips the strong algorithms from the unprotected Attach Request
     void step();
 };

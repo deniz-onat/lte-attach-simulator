@@ -67,7 +67,7 @@ void UE::send_attach_req(std::uint64_t now_ms)
     Msg rrc_connection_setup_comp = {
         .layer = Layer::RRC,
         .type = MsgType::RRC_CONNECTION_SETUP_COMP,
-        .fields = {{"imsi", usim.imsi}},
+        .fields = {{"imsi", usim.imsi}, {"ue_caps", UE_CAPS}},
         .nas = MsgType::ATTACH_REQ,
     };
 
@@ -88,6 +88,7 @@ void UE::abort_attach()
     t3411_deadline_ms.reset();
     c_rnti.reset();
     kasme.reset();
+    nas_sec.reset();
     rrc_state = RrcState::IDLE;
     emm_state = EmmState::DE_REGISTERED;
     attach_failed = true;
@@ -324,6 +325,7 @@ void UE::step(std::uint64_t now_ms)
         {
             if (result.ck && result.ik) // the impostor has no K, so no CK/IK and no K_ASME
                 kasme = toy_kasme(*result.ck, *result.ik, sqn);
+            nas_sec.reset(); // a new K_ASME needs a new Security Mode Command
             response = {
                 .layer = Layer::NAS,
                 .type = MsgType::AUTH_RES,
@@ -338,6 +340,98 @@ void UE::step(std::uint64_t now_ms)
                   << to_string(response) << "\n";
 
         uplink.push(std::move(response));
+        break;
+    }
+
+    case MsgType::NAS_SECURITY_MODE_CMD:
+    {
+        if (emm_state != EmmState::REGISTERED_INITIATED || rrc_state != RrcState::CONNECTED || !kasme)
+        {
+            std::cout << "UE: unexpected " << to_string(msg.type) << " while EMM " << to_string(emm_state) << ", RRC " << to_string(rrc_state) << (kasme ? "" : ", no K_ASME") << ", dropped\n";
+            break;
+        }
+
+        auto eea_it = msg.fields.find("eea");
+        auto eia_it = msg.fields.find("eia");
+        auto caps_it = msg.fields.find("ue_caps");
+        auto count_it = msg.fields.find("count");
+        auto mac_it = msg.fields.find("mac");
+        if (eea_it == msg.fields.end() || eia_it == msg.fields.end() || caps_it == msg.fields.end() || count_it == msg.fields.end() || mac_it == msg.fields.end())
+        {
+            std::cout << "UE: " << to_string(msg.type) << " is missing a field (needs eea, eia, ue_caps, count, mac), dropping\n";
+            break;
+        }
+
+        std::uint32_t count = 0;
+        std::size_t mac = 0;
+        try
+        {
+            count = static_cast<std::uint32_t>(std::stoul(count_it->second));
+            mac = std::stoull(mac_it->second, nullptr, 16);
+        }
+        catch (const std::exception &e)
+        {
+            std::cout << "UE: unparseable " << to_string(msg.type) << " (count \"" << count_it->second << "\", mac \"" << mac_it->second << "\": " << e.what() << "), dropping\n";
+            break;
+        }
+        if (nas_sec && count < nas_sec->dl_count)
+        {
+            std::cout << "UE: " << to_string(msg.type) << " with old NAS COUNT " << count << " (expected >= " << nas_sec->dl_count << "), replay, dropping\n";
+            break;
+        }
+
+        const std::string &eea = eea_it->second;
+        const std::string &eia = eia_it->second;
+        // The algorithm is read from a message not yet verified; safe because the MAC covers it.
+        std::size_t k_nas_int = toy_nas_int_key(*kasme, eia);
+
+        // 24.301 5.4.3.5: #23 UE security capabilities mismatch, #24 security mode rejected, unspecified
+        const char *cause = nullptr;
+        if (toy_nas_mac(k_nas_int, /*uplink=*/false, msg) != mac)
+        {
+            std::cout << "UE: " << to_string(msg.type) << " fails the integrity check, network does not hold my K_ASME (#24)\n";
+            cause = "24";
+        }
+        else if (caps_it->second != UE_CAPS)
+        {
+            std::cout << "UE: replayed ue_caps \"" << caps_it->second << "\" != sent \"" << UE_CAPS << "\", Attach Request was altered (bidding down, #23)\n";
+            cause = "23";
+        }
+        else if (!has_alg(UE_CAPS, eea) || !has_alg(UE_CAPS, eia) || eia == "EIA0")
+        {
+            std::cout << "UE: selected " << eea << "/" << eia << " not allowed (unsupported, or null integrity outside an emergency call) (#24)\n";
+            cause = "24";
+        }
+
+        if (cause)
+        {
+            Msg reject = {
+                .layer = Layer::NAS,
+                .type = MsgType::NAS_SECURITY_MODE_REJ, // sent unprotected: no security context was accepted
+                .fields = {{"cause", cause}},
+                .nas = std::nullopt};
+            std::cout << "UE -> MME:\n"
+                      << to_string(reject) << "\n";
+            uplink.push(std::move(reject));
+            break;
+        }
+
+        nas_sec = NasSecurity{.eea = eea, .eia = eia, .k_nas_int = k_nas_int, .ul_count = 0, .dl_count = count + 1};
+        std::cout << "UE: " << to_string(msg.type) << " verified, NAS security on (" << eea << " ciphering, " << eia << " integrity)\n";
+
+        // ponytail: integrity-protected only; ciphering is not modelled because the message carries
+        // no payload here (real one: IMEISV). Ciphering is shown in PDCP (SPEC section F).
+        Msg complete = {
+            .layer = Layer::NAS,
+            .type = MsgType::NAS_SECURITY_MODE_COMP,
+            .fields = {{"count", std::to_string(nas_sec->ul_count)}},
+            .nas = std::nullopt};
+        complete.fields["mac"] = std::format("{:#018x}", toy_nas_mac(nas_sec->k_nas_int, /*uplink=*/true, complete));
+        nas_sec->ul_count++;
+
+        std::cout << "UE -> MME:\n"
+                  << to_string(complete) << "\n";
+        uplink.push(std::move(complete));
         break;
     }
 

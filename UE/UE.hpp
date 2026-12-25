@@ -14,6 +14,9 @@ public:
     static constexpr int ATTACH_ATTEMPT_LIMIT = 5;  // attach attempt counter limit (24.301)
     static constexpr std::uint64_t T3410_MS = 15000; // attach request sent -> Attach Accept
     static constexpr std::uint64_t T3411_MS = 10000; // wait before retrying a failed attach
+    // UE security capabilities, sent unprotected in the Attach Request (real UE: a bitmap in the
+    // UE network capability IE). EEA0/EIA0 = null, EEA1/EIA1 = SNOW 3G, EEA2/EIA2 = AES.
+    static constexpr const char *UE_CAPS = "EEA0,EEA1,EEA2,EIA1,EIA2";
 
     USIM usim;
 
@@ -31,6 +34,7 @@ public:
     std::optional<std::uint16_t> temp_c_rnti;
     std::optional<std::uint16_t> c_rnti;
     std::optional<std::size_t> kasme;
+    std::optional<NasSecurity> nas_sec; // set once the Security Mode Command is accepted
     int preamble = 0;
     bool attach_failed = false;
     bool impostor = false; // fault case 1: knows the IMSI but not K, so it skips the USIM and guesses RES

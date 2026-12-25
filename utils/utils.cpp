@@ -48,6 +48,8 @@ std::string to_string(MsgType type)
         return "NAS_SECURITY_MODE_CMD";
     case MsgType::NAS_SECURITY_MODE_COMP:
         return "NAS_SECURITY_MODE_COMP";
+    case MsgType::NAS_SECURITY_MODE_REJ:
+        return "NAS_SECURITY_MODE_REJ";
     case MsgType::AS_SECURITY_MODE_CMD:
         return "AS_SECURITY_MODE_CMD";
     case MsgType::AS_SECURITY_MODE_COMP:
@@ -172,4 +174,28 @@ std::size_t toy_kdf(const std::string &key, const std::string &s)
 std::size_t toy_kasme(std::size_t ck, std::size_t ik, std::uint64_t sqn)
 {
     return toy_kdf(std::format("{}|{}", ck, ik), std::format("kasme|{}", sqn));
+}
+
+// K_NASint = KDF(K_ASME, "nas-int" + algorithm): a new algorithm gives a new key.
+std::size_t toy_nas_int_key(std::size_t kasme, const std::string &eia)
+{
+    return toy_kdf(std::format("{:#x}", kasme), "nas-int|" + eia);
+}
+
+// NAS-MAC over the message type and every field except "mac" (so the "count" field is covered:
+// a replayed message carries an old COUNT), plus the direction, so an uplink message cannot be
+// reflected back down as a valid downlink one. Real EIA1/EIA2 also take the bearer ID.
+std::size_t toy_nas_mac(std::size_t k_nas_int, bool uplink, const Msg &msg)
+{
+    std::string covered = to_string(msg.type);
+    for (const auto &[name, value] : msg.fields)
+        if (name != "mac")
+            covered += std::format("|{}={}", name, value);
+    return toy_kdf(std::format("{:#x}", k_nas_int), std::format("nas-mac|{}|{}", uplink ? "ul" : "dl", covered));
+}
+
+// Exact token match in a comma list ("EEA0,EEA1,EIA1"), so "" or "EEA" never match.
+bool has_alg(const std::string &caps, const std::string &alg)
+{
+    return ("," + caps + ",").find("," + alg + ",") != std::string::npos;
 }

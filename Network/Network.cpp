@@ -11,6 +11,8 @@ void Network::drop_context()
     context.ue_id.reset();
     context.xres.reset();
     context.kasme.reset();
+    context.ue_caps.reset();
+    context.nas_sec.reset();
 }
 
 void Network::send_attach_reject()
@@ -138,6 +140,13 @@ void Network::step()
             break;
         }
 
+        auto caps_it = msg.fields.find("ue_caps");
+        if (caps_it == msg.fields.end())
+        {
+            std::cout << "MME: missing ue_caps in Attach Request (" << to_string(msg.type) << "), dropping\n";
+            break;
+        }
+
         auto auth_vector = hss.get_auth_vector(imsi_it->second);
         if (!auth_vector)
         {
@@ -148,6 +157,13 @@ void Network::step()
         context.imsi = imsi_it->second;
         context.xres = auth_vector->xres;
         context.kasme = auth_vector->kasme;
+        context.nas_sec.reset(); // new K_ASME, new Security Mode Command
+        context.ue_caps = caps_it->second;
+        if (bidding_down)
+        {
+            context.ue_caps = "EEA0,EIA1";
+            std::cout << "attacker: rewrites ue_caps in the unprotected Attach Request: \"" << caps_it->second << "\" -> \"" << *context.ue_caps << "\"\n";
+        }
 
         Msg auth_req = {
             .layer = Layer::NAS,
@@ -189,7 +205,8 @@ void Network::step()
             send_attach_reject();
             break;
         }
-        if(!context.xres){
+        if (!context.xres || !context.kasme || !context.ue_caps) // all three are set together with the challenge
+        {
             std::cout << "MME: " << to_string(msg.type) << " but no authentication challenge is outstanding (duplicate or late), dropping\n";
             break;
         }
@@ -201,17 +218,91 @@ void Network::step()
             break;
         }
         context.xres.reset();
+        std::cout << "MME: RES matches XRES, UE authenticated\n";
 
+        // strongest algorithm both sides support; EEA0 (null ciphering) is always supported,
+        // EIA0 (null integrity) is never chosen outside an emergency call
+        const std::string &caps = *context.ue_caps;
+        std::string eea = has_alg(caps, "EEA2") ? "EEA2" : has_alg(caps, "EEA1") ? "EEA1" : "EEA0";
+        std::string eia = has_alg(caps, "EIA2") ? "EIA2" : has_alg(caps, "EIA1") ? "EIA1" : "";
+        if (eia.empty())
+        {
+            std::cout << "MME: no integrity algorithm in common with ue_caps \"" << caps << "\", rejecting attach\n";
+            drop_context();
+            send_attach_reject();
+            break;
+        }
+
+        NasSecurity sec = {.eea = eea, .eia = eia, .k_nas_int = toy_nas_int_key(*context.kasme, eia)};
         Msg security_mode_cmd = {
             .layer = Layer::NAS,
             .type = MsgType::NAS_SECURITY_MODE_CMD,
-            .fields = {},
+            .fields = {
+                {"eea", eea},
+                {"eia", eia},
+                {"ue_caps", caps}, // replayed, so the UE can detect a bidding-down attack
+                {"count", std::to_string(sec.dl_count)}},
             .nas = std::nullopt};
+        // integrity-protected with the new K_NASint, not ciphered (the UE has no key yet to decipher it)
+        security_mode_cmd.fields["mac"] = std::format("{:#018x}", toy_nas_mac(sec.k_nas_int, /*uplink=*/false, security_mode_cmd));
+        sec.dl_count++;
+        context.nas_sec = sec;
 
-        std::cout << "MME: RES matches XRES, UE authenticated\n";
         std::cout << "MME -> UE:\n" // really carried in S1AP Downlink NAS Transport + RRC DLInformationTransfer
                   << to_string(security_mode_cmd) << "\n";
         downlink.push(std::move(security_mode_cmd));
+        break;
+    }
+
+    case MsgType::NAS_SECURITY_MODE_COMP:
+    {
+        if (!context.nas_sec)
+        {
+            std::cout << "MME: " << to_string(msg.type) << " but no Security Mode Command was sent, dropping\n";
+            break;
+        }
+        auto count_it = msg.fields.find("count");
+        auto mac_it = msg.fields.find("mac");
+        if (count_it == msg.fields.end() || mac_it == msg.fields.end())
+        {
+            std::cout << "MME: " << to_string(msg.type) << " is missing count or mac, dropping\n";
+            break;
+        }
+
+        std::uint32_t count = 0;
+        std::size_t mac = 0;
+        try
+        {
+            count = static_cast<std::uint32_t>(std::stoul(count_it->second));
+            mac = std::stoull(mac_it->second, nullptr, 16);
+        }
+        catch (const std::exception &e)
+        {
+            std::cout << "MME: unparseable " << to_string(msg.type) << " (count \"" << count_it->second << "\", mac \"" << mac_it->second << "\": " << e.what() << "), dropping\n";
+            break;
+        }
+        if (count < context.nas_sec->ul_count)
+        {
+            std::cout << "MME: " << to_string(msg.type) << " with old NAS COUNT " << count << " (expected >= " << context.nas_sec->ul_count << "), replay, dropping\n";
+            break;
+        }
+        if (toy_nas_mac(context.nas_sec->k_nas_int, /*uplink=*/true, msg) != mac)
+        {
+            std::cout << "MME: " << to_string(msg.type) << " fails the integrity check, dropping\n";
+            break;
+        }
+        context.nas_sec->ul_count = count + 1;
+        std::cout << "MME: NAS security on (" << context.nas_sec->eea << " ciphering, " << context.nas_sec->eia << " integrity); next: create session (step 13, not modelled yet)\n";
+        break;
+    }
+
+    case MsgType::NAS_SECURITY_MODE_REJ:
+    {
+        auto cause_it = msg.fields.find("cause");
+        std::cout << "MME: UE rejects the Security Mode Command (cause #" << (cause_it == msg.fields.end() ? "none" : cause_it->second) << "), aborting attach\n";
+        // ponytail: 24.301 only says abort the procedure; Attach Reject ends the run at once instead of 5 x T3410
+        drop_context();
+        send_attach_reject();
         break;
     }
 
