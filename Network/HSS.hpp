@@ -12,7 +12,7 @@
 struct AuthVector
 {
     std::uint64_t rand, sqn;
-    std::size_t mac, xres;
+    std::size_t mac, xres, kasme; // CK and IK stay in the HSS; the MME only gets K_ASME
 };
 
 struct Subscriber{

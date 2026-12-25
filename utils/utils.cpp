@@ -146,3 +146,30 @@ std::size_t toy_res(const std::string &K, std::uint64_t rand)
 {
     return std::hash<std::string>{}(std::format("{}|{}|res", K, rand));
 }
+
+// f3, f4: the cipher and integrity keys from the same AKA run. Never sent; the HSS and
+// the USIM each compute them from K and RAND.
+std::size_t toy_ck(const std::string &K, std::uint64_t rand)
+{
+    return std::hash<std::string>{}(std::format("{}|{}|ck", K, rand));
+}
+
+std::size_t toy_ik(const std::string &K, std::uint64_t rand)
+{
+    return std::hash<std::string>{}(std::format("{}|{}|ik", K, rand));
+}
+
+// Toy stand-in for the 33.401 KDF (HMAC-SHA-256(key, S)). S names what is derived,
+// e.g. "kasme|<sqn>" or later "nas-int|<alg>", so each derived key differs.
+std::size_t toy_kdf(const std::string &key, const std::string &s)
+{
+    return std::hash<std::string>{}(std::format("{}|{}|kdf", key, s));
+}
+
+// K_ASME = KDF(CK || IK, S). Shared by the HSS and the phone (ME) so both derive the same key.
+// ponytail: real S also has the serving network ID (MCC/MNC) and SQN XOR AK; the sim has
+// no PLMN yet, add it to S with SIB1 (SPEC section A).
+std::size_t toy_kasme(std::size_t ck, std::size_t ik, std::uint64_t sqn)
+{
+    return toy_kdf(std::format("{}|{}", ck, ik), std::format("kasme|{}", sqn));
+}

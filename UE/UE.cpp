@@ -286,7 +286,7 @@ void UE::step(std::uint64_t now_ms)
         {
             // no K: the AUTN (MAC) cannot be checked and RES cannot be computed, so guess one
             std::cout << "UE: impostor, no K: skipping the AUTN check and guessing RES\n";
-            result = {AuthStatus::OK, static_cast<std::size_t>(rand)};
+            result = {AuthStatus::OK, static_cast<std::size_t>(rand), std::nullopt, std::nullopt}; // no K, so no CK/IK either
         }
         else
             result = usim.authenticate(rand, sqn, mac);

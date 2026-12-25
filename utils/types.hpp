@@ -83,5 +83,5 @@ struct Msg
 struct AuthResult
 {
     AuthStatus state;
-    std::optional<std::size_t> res; // set only when state == OK
+    std::optional<std::size_t> res, ck, ik; // all set only when state == OK; the phone derives K_ASME from ck, ik
 };

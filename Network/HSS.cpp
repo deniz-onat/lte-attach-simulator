@@ -16,12 +16,15 @@ std::optional<AuthVector> Hss::get_auth_vector(const std::string &imsi)
     std::uint64_t rand = rng();
 
     it->second.sqn++;
+    const std::string &k = it->second.k;
+    std::uint64_t sqn = it->second.sqn;
 
     AuthVector auth_vector = {
         .rand = rand,
-        .sqn = it->second.sqn,
-        .mac = toy_mac(it->second.k, rand, it->second.sqn),
-        .xres = toy_res(it->second.k, rand),
+        .sqn = sqn,
+        .mac = toy_mac(k, rand, sqn),
+        .xres = toy_res(k, rand),
+        .kasme = toy_kasme(toy_ck(k, rand), toy_ik(k, rand), sqn),
     };
 
     return auth_vector;
