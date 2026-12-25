@@ -80,6 +80,18 @@ void UE::send_attach_req(std::uint64_t now_ms)
     t3410_deadline_ms = now_ms + T3410_MS;
 }
 
+// The network ended the attach (Authentication Reject or Attach Reject): stop the attach
+// timers, release the RRC connection locally and give up. No T3411 retry.
+void UE::abort_attach()
+{
+    t3410_deadline_ms.reset();
+    t3411_deadline_ms.reset();
+    c_rnti.reset();
+    rrc_state = RrcState::IDLE;
+    emm_state = EmmState::DE_REGISTERED;
+    attach_failed = true;
+}
+
 void UE::step(std::uint64_t now_ms)
 {
     // guard
@@ -318,8 +330,34 @@ void UE::step(std::uint64_t now_ms)
         break;
     }
 
+    case MsgType::AUTH_REJ:
+    {
+        if (emm_state != EmmState::REGISTERED_INITIATED)
+        {
+            std::cout << "UE: unexpected " << to_string(msg.type) << " while EMM " << to_string(emm_state) << ", dropped\n";
+            break;
+        }
+        // real UE: the USIM now counts as invalid for EPS until it is removed or the UE restarts
+        std::cout << "UE: Authentication Reject, the network did not accept this SIM; attach aborted, no retry\n";
+        abort_attach();
+        break;
+    }
+
+    case MsgType::ATTACH_REJ:
+    {
+        if (emm_state != EmmState::REGISTERED_INITIATED)
+        {
+            std::cout << "UE: unexpected " << to_string(msg.type) << " while EMM " << to_string(emm_state) << ", dropped\n";
+            break;
+        }
+        // real UE: the EMM cause in the reject decides whether and when to retry; this sim sends none
+        std::cout << "UE: Attach Reject (no EMM cause), attach aborted\n";
+        abort_attach();
+        break;
+    }
+
     default:
-        std::cout << "UE: unexpected message type: " << to_string(msg.type) << " while " << to_string(ra_state) << ", dropped\n";
+        std::cout << "UE: unexpected " << to_string(msg.type) << " while EMM " << to_string(emm_state) << ", RRC " << to_string(rrc_state) << ", RA " << to_string(ra_state) << ", dropped\n";
         break;
     }
 }

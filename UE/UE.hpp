@@ -42,4 +42,5 @@ public:
     void t3410_expired(std::uint64_t now_ms);
     void t3411_expired();
     void send_attach_req(std::uint64_t now_ms);
+    void abort_attach();
 };

@@ -188,7 +188,7 @@ void Network::step()
             break;
         }
         if(!context.xres){
-            // log
+            std::cout << "MME: " << to_string(msg.type) << " but no authentication challenge is outstanding (duplicate or late), dropping\n";
             break;
         }
         if (res != *context.xres)
