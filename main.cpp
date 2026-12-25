@@ -70,4 +70,11 @@ int main(int argc, char *argv[])
         net.step();
         now_ms += tick;
     }
+
+    if (ue.emm_state == EmmState::REGISTERED)
+    {
+        ue.send_ip_packet(now_ms);
+        while (!uplink.empty())
+            net.step();
+    }
 }

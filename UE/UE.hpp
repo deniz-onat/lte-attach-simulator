@@ -1,6 +1,7 @@
 #pragma once
 #include "../utils/types.hpp"
 #include "../utils/utils.hpp"
+#include "../utils/datapath.hpp"
 #include "USIM.hpp"
 #include <queue>
 
@@ -16,6 +17,7 @@ public:
     static constexpr std::uint64_t T3411_MS = 10000; // wait before retrying a failed attach
     // UE security capabilities, sent unprotected in the Attach Request (real UE: a bitmap in the
     // UE network capability IE). EEA0/EIA0 = null, EEA1/EIA1 = SNOW 3G, EEA2/EIA2 = AES.
+    static constexpr std::size_t UL_TB_BYTES = 24; // uplink grant per TTI for the data
     static constexpr const char *UE_CAPS = "EEA0,EEA1,EEA2,EIA1,EIA2";
 
     USIM usim;
@@ -37,6 +39,8 @@ public:
     std::optional<std::size_t> kenb;         // derived when the NAS Security Mode Complete is sent
     std::optional<SecurityContext> nas_sec; // set once the NAS Security Mode Command is accepted
     std::optional<SecurityContext> as_sec;  // set once the AS Security Mode Command is accepted
+    std::uint32_t drb1_ul_count = 0; // PDCP COUNT, HFN = 0 here
+    std::uint16_t rlc_ul_sn = 0;
     int preamble = 0;
     bool attach_failed = false;
     bool impostor = false; // fault case 1: knows the IMSI but not K, so it skips the USIM and guesses RES
@@ -51,4 +55,5 @@ public:
     void t3411_expired();
     void send_attach_req(std::uint64_t now_ms);
     void abort_attach();
+    void send_ip_packet(std::uint64_t now_ms);
 };

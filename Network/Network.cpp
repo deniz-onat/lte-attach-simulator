@@ -17,6 +17,9 @@ void Network::drop_context()
     context.as_sec.reset();
     context.ip.reset();
     context.guti.reset();
+    context.rlc_rx_sn = 0;
+    context.rlc_rx_sdu.reset();
+    context.drb1_rx_count = 0;
 }
 
 void Network::send_attach_reject()
@@ -359,6 +362,80 @@ void Network::step()
         // ponytail: 24.301 only says abort the procedure; Attach Reject ends the run at once instead of 5 x T3410
         drop_context();
         send_attach_reject();
+        break;
+    }
+
+    case MsgType::UL_TRANSPORT_BLOCK:
+    {
+        auto tb_it = msg.fields.find("tb");
+        auto tb = tb_it == msg.fields.end() ? std::nullopt : from_hex(tb_it->second);
+        if (!tb || tb->size() < 6)
+        {
+            std::cout << "eNB PHY: missing or malformed transport block, dropping\n";
+            break;
+        }
+        if (crc24a(*tb) != 0)
+        {
+            std::cout << "eNB PHY: CRC24A fails, HARQ NACK\n";
+            break;
+        }
+        std::cout << "eNB PHY: CRC24A ok, HARQ ACK\n";
+
+        if (((*tb)[0] & 0x1F) != DRB1_LCID)
+        {
+            std::cout << "eNB MAC: LCID " << ((*tb)[0] & 0x1F) << " has no bearer, dropping\n";
+            break;
+        }
+        Bytes rlc(tb->begin() + 1, tb->end() - 3);
+        std::cout << "eNB MAC: LCID " << int(DRB1_LCID) << " -> DRB" << int(DRB1_ID) << "\n";
+
+        std::uint8_t fi = (rlc[0] >> 3) & 0x03;
+        std::uint16_t sn = ((rlc[0] & 0x03) << 8) | rlc[1];
+        if (sn != context.rlc_rx_sn)
+        {
+            std::cout << "eNB RLC AM: SN " << sn << ", expected " << context.rlc_rx_sn << ", gap, discarding the partial SDU\n";
+            context.rlc_rx_sdu.reset();
+        }
+        context.rlc_rx_sn = (sn + 1) & 0x3FF;
+        if (!(fi & 0b10))
+            context.rlc_rx_sdu = Bytes{};
+        if (!context.rlc_rx_sdu)
+        {
+            std::cout << "eNB RLC AM: SN " << sn << " continues an SDU whose start is missing, dropping\n";
+            break;
+        }
+        context.rlc_rx_sdu->insert(context.rlc_rx_sdu->end(), rlc.begin() + 2, rlc.end());
+        if (fi & 0b01)
+        {
+            std::cout << "eNB RLC AM: SN " << sn << ", FI " << std::format("{:02b}", fi) << ", " << context.rlc_rx_sdu->size() << " bytes buffered, waiting for the rest\n";
+            break;
+        }
+        Bytes pdcp = std::move(*context.rlc_rx_sdu);
+        context.rlc_rx_sdu.reset();
+        std::cout << "eNB RLC AM: SN " << sn << ", FI " << std::format("{:02b}", fi) << ", SDU reassembled, " << pdcp.size() << " bytes\n";
+
+        if (pdcp.size() < 2 || !(pdcp[0] & 0x80) || !context.as_sec)
+        {
+            std::cout << "eNB PDCP: not a data PDU or no AS security context, dropping\n";
+            break;
+        }
+        std::uint32_t count = ((pdcp[0] & 0x0F) << 8) | pdcp[1];
+        if (count < context.drb1_rx_count)
+        {
+            std::cout << "eNB PDCP: SN " << count << " already received, duplicate, dropping\n";
+            break;
+        }
+        context.drb1_rx_count = count + 1;
+        Bytes packet(pdcp.begin() + 2, pdcp.end());
+        toy_eea(packet, context.as_sec->k_enc, count, DRB1_ID, /*uplink=*/true);
+        if (!ipv4_valid(packet))
+        {
+            std::cout << "eNB PDCP: SN " << count << " deciphers to garbage (wrong key or COUNT), dropping\n";
+            break;
+        }
+        std::cout << "eNB PDCP: SN " << count << ", deciphered with " << context.as_sec->eea << " (K_UPenc)\n"
+                  << "eNB -> SGW: GTP-U over S1-U, " << ipv4_summary(packet) << "\n"
+                  << "PGW -> internet: " << ipv4_summary(packet) << "\n";
         break;
     }
 

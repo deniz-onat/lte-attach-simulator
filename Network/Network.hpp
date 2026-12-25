@@ -7,6 +7,7 @@
 
 #include "../utils/types.hpp"
 #include "../utils/utils.hpp"
+#include "../utils/datapath.hpp"
 #include "HSS.hpp"
 
 struct UeContext
@@ -21,6 +22,9 @@ struct UeContext
     std::optional<std::size_t> kenb;         // MME derives it, hands it to the eNB (Initial Context Setup)
     std::optional<SecurityContext> as_sec;  // eNB side, set when the AS Security Mode Command is sent
     std::optional<std::string> ip, guti;
+    std::uint16_t rlc_rx_sn = 0;
+    std::optional<Bytes> rlc_rx_sdu; // empty while waiting for the first segment of an SDU
+    std::uint32_t drb1_rx_count = 0;
 };
 
 class Network

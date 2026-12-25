@@ -552,3 +552,65 @@ void UE::step(std::uint64_t now_ms)
         break;
     }
 }
+
+void UE::send_ip_packet(std::uint64_t now_ms)
+{
+    if (emm_state != EmmState::REGISTERED || !as_sec || !ip)
+    {
+        std::cout << "UE: no IP connectivity (EMM " << to_string(emm_state) << "), not sending\n";
+        return;
+    }
+
+    auto packet = build_ipv4(*ip, "8.8.8.8", 1, build_icmp_echo(1, 1, "ping"));
+    if (!packet)
+    {
+        std::cout << "UE: cannot build an IP packet from address \"" << *ip << "\"\n";
+        return;
+    }
+    std::cout << "UE IP: echo request " << ipv4_summary(*packet) << "\n"
+              << "  " << to_hex(*packet) << "\n";
+
+    // PDCP data PDU, 12-bit SN. User plane is ciphered only: LTE has no integrity protection on DRBs.
+    std::uint32_t count = drb1_ul_count++;
+    Bytes pdcp = {static_cast<std::uint8_t>(0x80 | ((count >> 8) & 0x0F)), static_cast<std::uint8_t>(count & 0xFF)};
+    Bytes sdu = *packet;
+    toy_eea(sdu, as_sec->k_enc, count, DRB1_ID, /*uplink=*/true);
+    pdcp.insert(pdcp.end(), sdu.begin(), sdu.end());
+    std::cout << "UE PDCP: DRB" << int(DRB1_ID) << ", SN " << count << ", ciphered with " << as_sec->eea << " (K_UPenc), " << pdcp.size() << " bytes\n"
+              << "  " << to_hex(pdcp) << "\n";
+
+    // Each TB carries 1 byte MAC subheader + 2 bytes RLC header + data, 3 bytes CRC added by PHY
+    std::vector<Bytes> pieces = segment(pdcp, UL_TB_BYTES - 3);
+    std::cout << "UE MAC: UL grant " << UL_TB_BYTES << " bytes per TTI -> RLC sends " << pieces.size() << " segment(s)\n";
+
+    for (std::size_t i = 0; i < pieces.size(); ++i)
+    {
+        // 36.322 AMD PDU, 10-bit SN. FI bit 1: does not start the SDU, bit 0: does not end it.
+        std::uint8_t fi = (i == 0 ? 0 : 0b10) | (i + 1 == pieces.size() ? 0 : 0b01);
+        std::uint16_t sn = rlc_ul_sn;
+        rlc_ul_sn = (rlc_ul_sn + 1) & 0x3FF;
+        Bytes rlc = {static_cast<std::uint8_t>(0x80 | (fi << 3) | ((sn >> 8) & 0x03)), static_cast<std::uint8_t>(sn & 0xFF)};
+        rlc.insert(rlc.end(), pieces[i].begin(), pieces[i].end());
+        std::cout << "UE RLC AM: SN " << sn << ", FI " << std::format("{:02b}", fi) << ", " << pieces[i].size() << " data bytes\n";
+
+        Bytes tb = {DRB1_LCID};
+        tb.insert(tb.end(), rlc.begin(), rlc.end());
+        std::cout << "UE MAC: LCID " << int(DRB1_LCID) << " (DRB" << int(DRB1_ID) << "), MAC PDU " << tb.size() << " bytes\n";
+
+        std::uint32_t crc = crc24a(tb);
+        tb.push_back(crc >> 16);
+        tb.push_back(crc >> 8);
+        tb.push_back(crc);
+        std::uint64_t tti = now_ms + i;
+        std::cout << "UE PHY: CRC24A " << std::format("{:06x}", crc) << ", PUSCH, TTI " << tti << ", HARQ process " << tti % 8 << "\n";
+
+        Msg msg = {
+            .layer = Layer::PHY,
+            .type = MsgType::UL_TRANSPORT_BLOCK,
+            .fields = {{"tti", std::to_string(tti)}, {"tb", to_hex(tb)}},
+            .nas = std::nullopt};
+        std::cout << "UE -> eNB:\n"
+                  << to_string(msg) << "\n";
+        uplink.push(std::move(msg));
+    }
+}

@@ -43,7 +43,9 @@ enum class MsgType
     RRC_CONNECTION_RECONFIG_COMP,
 
     NAS_ATTACH_COMP,
-    ATTACH_REJ
+    ATTACH_REJ,
+
+    UL_TRANSPORT_BLOCK
 };
 
 enum class RrcState

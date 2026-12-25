@@ -64,6 +64,8 @@ std::string to_string(MsgType type)
         return "NAS_ATTACH_COMP";
     case MsgType::ATTACH_REJ:
         return "ATTACH_REJ";
+    case MsgType::UL_TRANSPORT_BLOCK:
+        return "UL_TRANSPORT_BLOCK";
     }
     // No default above, so -Wswitch flags any MsgType added later without a
     // case.
